@@ -1,4 +1,4 @@
-const C='china2027-1795735013383';
+const C='china2027-1795735719219';
 const CORE=['./','index.html','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','leaflet/leaflet.css','leaflet/leaflet.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C&&k!=='china2027-tiles').map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});

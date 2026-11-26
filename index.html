@@ -791,11 +791,11 @@ function bkCard(b){
    <div class="row">${pill(b.estado)}${b.localizador?`<span class="small muted">Localizador</span><span class="loc">${h(b.localizador)}</span>`:''}</div>
    ${kv(pairs)}
    ${b.notas?`<div class="small muted">${h(b.notas)}</div>`:''}
-   ${atts.length?`<div class="row">${atts.map(x=>`<a class="btn sm" target="_blank" rel="noopener" href="${h(x.url)}">📎 ${h(x.nombre||'Archivo')}</a>`).join('')}</div>`:''}
+   ${atts.length?`<div class="row">${atts.map(x=>`<button class="btn sm" data-openatt="${h(x.id)}">📎 ${h(x.nombre||'Archivo')}</button>`).join('')}</div>`:''}
    <div class="row"><button class="btn sm" data-editbk="${h(b.id)}">Editar</button>${b.tipo==='hotel'&&b.direccion_cn?`<button class="btn sm seal" data-taxi="${h(b.direccion_cn)}" data-taxies="${h(b.hotel||'Hotel')}" data-taxicity="${h((CITY[b.ciudad]||{}).cn||'')}">Mostrar al taxista</button>`:''}${b.tipo==='tren'&&b.estacion_destino?`<button class="btn sm" data-taxi="${h(b.estacion_origen)}" data-taxies="Estación ${h(b.origen)}" data-taxicity="">Estación en chino</button>`:''}${!ok&&b.estado!=='cancelado'?`<button class="btn sm ghost" data-confirmbk="${h(b.id)}">Marcar confirmada</button>`:''}</div>
   </article>`;
 }
-function docCard(d){return `<article class="card pad bk"><div class="hd"><div class="ty">证</div><div class="t"><div class="route2">${h(d.tipo)}</div><div class="small muted">${d.titular?h(d.titular):'Titular sin cargar'}${d.vencimiento?' · vence '+h(d.vencimiento):''}</div></div></div>${d.notas?`<div class="small muted">${h(d.notas)}</div>`:''}${(d.adjuntos||[]).length?`<div class="row">${d.adjuntos.map(x=>`<a class="btn sm" target="_blank" rel="noopener" href="${h(x.url)}">📎 ${h(x.nombre||'Archivo')}</a>`).join('')}</div>`:''}<div class="row"><button class="btn sm" data-editdoc="${h(d.id)}">Editar</button></div></article>`;}
+function docCard(d){return `<article class="card pad bk"><div class="hd"><div class="ty">证</div><div class="t"><div class="route2">${h(d.tipo)}</div><div class="small muted">${d.titular?h(d.titular):'Titular sin cargar'}${d.vencimiento?' · vence '+h(d.vencimiento):''}</div></div></div>${d.notas?`<div class="small muted">${h(d.notas)}</div>`:''}${(d.adjuntos||[]).length?`<div class="row">${d.adjuntos.map(x=>`<button class="btn sm" data-openatt="${h(x.id)}">📎 ${h(x.nombre||'Archivo')}</button>`).join('')}</div>`:''}<div class="row"><button class="btn sm" data-editdoc="${h(d.id)}">Editar</button></div></article>`;}
 
 // ---------- GASTOS ----------
 function toCny(x,m){const tc=S.meta.tc_cny_por_usd;if(m==='CNY')return x;if(m==='USD')return tc?x*tc:null;return null;}
@@ -938,14 +938,28 @@ function editCk(id){const isNew=!id;const c=isNew?{id:uid('c'),texto:'',detalle:
 // adjuntos (fotos y confirmaciones)
 let assets; let assetsTried=false;
 async function getAssets(){if(!assetsTried){assetsTried=true;try{assets=await window.claude.use('assets');}catch(e){assets=null;}}return assets;}
-function attachUi(o){return `<div class="f w"><label>Archivos y fotos</label><div class="row" id="attl">${(o.adjuntos||[]).map((x,i)=>`<span class="pill">${h(x.nombre||'Archivo')} <button type="button" class="btn ghost sm" data-rmatt="${i}" aria-label="Quitar">✕</button></span>`).join('')}</div><input type="file" id="attf" accept="image/*,application/pdf"><span class="small muted" id="attmsg"></span></div>`;}
+function attachUi(o){return `<div class="f w"><label>Archivos (PDF, capturas, tickets, confirmaciones)</label><div class="row" id="attl">${(o.adjuntos||[]).map((x,i)=>`<span class="pill">${h(x.nombre||'Archivo')} <button type="button" class="btn ghost sm" data-rmatt="${i}" aria-label="Quitar">✕</button></span>`).join('')}</div><input type="file" id="attf" accept="image/*,application/pdf,.pkpass,.txt,.html" multiple><span class="small muted" id="attmsg"></span></div>`;}
 function wireAttach(layer,o,key){
   const inp=$('#attf',layer); if(!inp)return;
-  getAssets().then(a=>{if(!a){inp.disabled=true;$('#attmsg',layer).textContent='Adjuntar archivos no está disponible en esta vista.';}});
-  inp.onchange=async()=>{const f=inp.files[0];if(!f)return;const a=await getAssets();if(!a)return;$('#attmsg',layer).textContent='Subiendo…';
-    try{const r=await a.upload(f);o.adjuntos=o.adjuntos||[];o.adjuntos.push({id:r.id,url:r.url,nombre:f.name,tipo:r.contentType||f.type});commit(key);$('#attl',layer).insertAdjacentHTML('beforeend',`<span class="pill">${h(f.name)}</span>`);$('#attmsg',layer).textContent='Adjuntado.';}
-    catch(e){$('#attmsg',layer).textContent='No se pudo subir el archivo ('+(e&&e.code||'error')+').';}};
-  layer.addEventListener('click',e=>{const b=e.target.closest('[data-rmatt]');if(!b)return;o.adjuntos.splice(+b.dataset.rmatt,1);commit(key);b.closest('.pill').remove();});
+  inp.multiple=true;
+  inp.onchange=async()=>{const files=[...inp.files];if(!files.length)return;const a=await getAssets();$('#attmsg',layer).textContent='Guardando…';let ok=0;
+    for(const f of files){const id=uid('att');const rec={id,nombre:f.name,tipo:f.type||''};
+      try{await idbPut(id,f);rec.local=true;}catch(e){}
+      if(a){try{const r=await a.upload(f);rec.url=r.url;rec.assetId=r.id;}catch(e){}}
+      if(!rec.local&&!rec.url)continue;
+      o.adjuntos=o.adjuntos||[];o.adjuntos.push(rec);ok++;$('#attl',layer).insertAdjacentHTML('beforeend',`<span class="pill">${h(f.name)}</span>`);}
+    commit(key);inp.value='';$('#attmsg',layer).textContent=ok?`${ok} archivo${ok>1?'s':''} guardado${ok>1?'s':''}.`:'No se pudo guardar el archivo.';};
+  layer.addEventListener('click',e=>{const b=e.target.closest('[data-rmatt]');if(!b)return;const x=o.adjuntos.splice(+b.dataset.rmatt,1)[0];if(x&&x.local)idbDel(x.id);commit(key);b.closest('.pill').remove();});
+}
+async function openAttach(owner,id){
+  const all=[...S.reservas,...S.documentos,...S.lugares];const o=all.find(x=>(x.adjuntos||[]).some(a=>a.id===id));const x=o&&o.adjuntos.find(a=>a.id===id);if(!x)return;
+  let url=null;try{const bl=await idbGet(x.id);if(bl)url=URL.createObjectURL(bl);}catch(e){}
+  if(!url&&x.url){window.open(x.url,'_blank','noopener');return;}
+  if(!url){toast('Este archivo está guardado en otro equipo');return;}
+  const img=/^image\//.test(x.tipo);
+  $('#layer').innerHTML=`<div class="pview">${img?`<img src="${h(url)}" alt="">`:`<iframe src="${h(url)}" title="${h(x.nombre)}" style="flex:1;border:0;background:#fff;width:100%"></iframe>`}<div class="pbar"><div class="small" style="flex:1;min-width:0">${h(x.nombre)}</div><div class="row">${navigator.canShare?'<button class="btn sm" id="ashare">Compartir o guardar</button>':''}<a class="btn sm" href="${h(url)}" target="_blank" rel="noopener">Abrir aparte</a><button class="btn sm primary" id="aclose">Cerrar</button></div></div></div>`;
+  $('#aclose').onclick=()=>{$('#layer').innerHTML='';URL.revokeObjectURL(url);if(ui.needRender)render();};
+  const sb=$('#ashare');if(sb)sb.onclick=async()=>{try{const bl=await idbGet(x.id);const file=new File([bl],x.nombre,{type:x.tipo||bl.type});if(navigator.canShare({files:[file]}))await navigator.share({files:[file],title:x.nombre});}catch(e){if(e&&e.name!=='AbortError')toast('No se pudo compartir');}};
 }
 
 // ---------- taxi / toast / respaldo ----------
@@ -960,7 +974,7 @@ function restore(){$('#layer').innerHTML=`<div class="scrim"><div class="sheet">
 
 // ---------- eventos ----------
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-jump],[data-goday],[data-addact],[data-editact],[data-editday],[data-swapzjj],[data-mapcity],[data-mapcat],[data-mapall],[data-mz],[data-mylocation],[data-tilesdl],[data-pcity],[data-pfilt],[data-routeopen],[data-cup],[data-cdown],[data-editcity],[data-addcity],[data-tripdates],[data-applyroute],[data-addphotos],[data-photo],[data-visit],[data-discard],[data-editplace],[data-addplace],[data-taxi],[data-bkf],[data-addbk],[data-editbk],[data-confirmbk],[data-adddoc],[data-editdoc],[data-addgasto],[data-editgasto],[data-addck],[data-editck],[data-copyck],[data-backup],[data-restore],#sync');
+  const t=e.target.closest('[data-jump],[data-goday],[data-addact],[data-editact],[data-editday],[data-swapzjj],[data-mapcity],[data-mapcat],[data-mapall],[data-mz],[data-mylocation],[data-tilesdl],[data-pcity],[data-pfilt],[data-routeopen],[data-cup],[data-cdown],[data-editcity],[data-addcity],[data-tripdates],[data-applyroute],[data-addphotos],[data-photo],[data-openatt],[data-visit],[data-discard],[data-editplace],[data-addplace],[data-taxi],[data-bkf],[data-addbk],[data-editbk],[data-confirmbk],[data-adddoc],[data-editdoc],[data-addgasto],[data-editgasto],[data-addck],[data-editck],[data-copyck],[data-backup],[data-restore],#sync');
   if(!t)return; const ds=t.dataset;
   if(ds.jump)return jumpTo(ds.jump);
   if(ds.goday){e.preventDefault();return jumpTo(ds.goday);}
@@ -982,6 +996,7 @@ document.addEventListener('click',e=>{
   if('applyroute' in ds){applyRoute();render();return toast('Cada día quedó con la ciudad de su fecha');}
   if('addphotos' in ds)return pickPhotos({fecha:ds.addphotos||(ds.photoplace?(S.actividades.find(a=>a.lugarId===ds.photoplace)||{}).fecha:null),lugarId:ds.photoplace||null});
   if(ds.photo)return viewPhoto(ds.photo);
+  if(ds.openatt)return openAttach(null,ds.openatt);
   if(ds.pcity){ui.placeCity=ds.pcity;saveUi();return render();}
   if(ds.pfilt){ui.placeFilter=ds.pfilt;return render();}
   if(ds.visit){const p=placeById(ds.visit);p.visitado=!p.visitado;if(p.visitado)p.descartado=false;commit('lugares');render();return toast(p.visitado?'Marcado como visitado':'Marcado como no visitado');}
