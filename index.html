@@ -476,7 +476,7 @@ const totalNights=()=>S.ciudades.reduce((t,c)=>t+(Number(c.noches)||0),0);
 function routeCard(){
   const open=ui.routeOpen;
   return `<div class="card pad" style="display:flex;flex-direction:column;gap:10px">
-   <div class="row" style="justify-content:space-between"><h3 style="font-size:16px">Recorrido</h3><button class="btn sm" data-routeopen>${open?'Cerrar':'Cambiar recorrido'}</button></div>
+   <div class="row" style="justify-content:space-between"><h3 style="font-size:16px">Recorrido</h3><div class="row">${S.meta.id!==CHINA_ID?'<button class="btn sm seal" data-suggest>Sugerir recorrido</button>':''}<button class="btn sm" data-routeopen>${open?'Cerrar':'Cambiar recorrido'}</button></div></div>
    ${open?`<div class="rlist">${S.ciudades.map((c,i)=>`<div class="rrow"><span class="num" style="background:${cityCol(c.id)}">${i+1}</span><div style="flex:1;min-width:0"><b>${h(c.nombre)}</b> <span class="cn small muted">${h(c.cn)}</span><div class="small muted">${fd(c.desde)}${c.hasta!==c.desde?' → '+fd(c.hasta):''} · ${c.noches?c.noches+(c.noches==1?' noche':' noches'):'sin noche'}</div></div><button class="btn sm ghost" data-cup="${i}" aria-label="Subir" ${i?'':'disabled'}>↑</button><button class="btn sm ghost" data-cdown="${i}" aria-label="Bajar" ${i<S.ciudades.length-1?'':'disabled'}>↓</button><button class="btn sm" data-editcity="${h(c.id)}">Editar</button></div>`).join('')}</div>
    <div class="row"><button class="btn sm" data-addcity>+ Ciudad</button><button class="btn sm" data-tripdates>Fechas del viaje</button><button class="btn sm" data-applyroute>Asignar ciudades a los días</button></div>
    <div class="small muted">Al guardar una ciudad, cada día toma la ciudad que corresponde a su fecha. Las actividades y reservas no se borran.</div>`
@@ -610,12 +610,60 @@ function newTripSheet(){
   $('#ntgen').onclick=async()=>{const m=meta();if(!sample)return;if(!chat.length&&!m.nombre){toast('Contale primero qué viaje querés');return;}
     const b=$('#ntgen');b.disabled=true;b.textContent='Armando el viaje…';
     const conv=chat.map(x=>(x.role==='user'?'Viajero: ':'Planificador: ')+x.content).join('\n\n');
-    const prompt=`Armá el viaje acordado en esta conversación.${m.desde?` Fechas: ${m.desde} a ${m.hasta}.`:''} Nombre del viaje: ${m.nombre}.\n\nConversación:\n${conv}\n\nRespondé solo con un objeto JSON con esta forma (textos en español, fechas YYYY-MM-DD, coordenadas aproximadas en grados decimales, sin horarios ni precios):\n{"nombre":"","desde":"","hasta":"","pais":"código ISO de 2 letras del país principal","ciudades":[{"nombre":"","nombre_local":"nombre en el idioma local","region":"","lat":0,"lng":0,"desde":"","hasta":"","descripcion":"1-2 oraciones","donde_dormir":"zona recomendada"}],"traslados":[{"fecha":"","tipo":"vuelo|tren|transfer","origen":"","destino":"","duracion":"aprox.","notas":""}],"lugares":[{"ciudad":"igual a ciudades.nombre","nombre":"","nombre_local":"","descripcion":"","tiempo":"ej. 2–3 h","prioridad":"imprescindible|recomendado|opcional","categoria":"historia|naturaleza|mirador|barrio|moderno|gastronomia|espectaculo|otro","lat":0,"lng":0,"consejo":"un consejo práctico"}],"actividades":[{"fecha":"","franja":"traslado|manana|tarde|noche","nombre":"","lugar":"igual a lugares.nombre o vacío"}],"resumen_dias":[{"fecha":"","resumen":""}],"checklist":[{"texto":"","detalle":"","categoria":"documentos|transporte|alojamiento|entradas|conectividad|clima|equipaje|otros","critico":false}]}\nLas ciudades van en orden y sin huecos: la salida de una ciudad es la llegada a la siguiente. Entre 4 y 8 lugares por ciudad.`;
+    const prompt=genPrompt(m,conv);
     try{const g=await sample.json(prompt,{modelTier:'complex',cache:false});
       const mm={...m,nombre:m.nombre!=='Nuevo viaje'?m.nombre:(g.nombre||m.nombre),desde:m.desde||g.desde,hasta:m.hasta||g.hasta,pais:m.pais||(g.pais==='CN'?'CN':(g.pais||''))};
       if(!mm.desde||!mm.hasta){throw {code:'fechas'};}
       createTrip(mm,g);}
     catch(e){b.disabled=false;b.textContent='Armar el viaje con lo charlado';$('#ntmsg').textContent=e&&e.code==='fechas'?'Faltan las fechas: elegilas arriba.':'No se pudo armar el viaje. Probá de nuevo o con un pedido más corto.';}};
+}
+function genPrompt(m,conv){
+  return `Armá el viaje acordado en esta conversación.${m.desde?` Fechas: ${m.desde} a ${m.hasta}.`:''} Nombre del viaje: ${m.nombre}.\n\nConversación:\n${conv}\n\nRespondé solo con un objeto JSON con esta forma (textos en español, fechas YYYY-MM-DD, coordenadas aproximadas en grados decimales, sin horarios ni precios):\n{"nombre":"","desde":"","hasta":"","pais":"código ISO de 2 letras del país principal","ciudades":[{"nombre":"","nombre_local":"nombre en el idioma local","region":"","lat":0,"lng":0,"desde":"","hasta":"","descripcion":"1-2 oraciones","donde_dormir":"zona recomendada"}],"traslados":[{"fecha":"","tipo":"vuelo|tren|transfer","origen":"","destino":"","duracion":"aprox.","notas":""}],"lugares":[{"ciudad":"igual a ciudades.nombre","nombre":"","nombre_local":"","descripcion":"","tiempo":"ej. 2–3 h","prioridad":"imprescindible|recomendado|opcional","categoria":"historia|naturaleza|mirador|barrio|moderno|gastronomia|espectaculo|otro","lat":0,"lng":0,"consejo":"un consejo práctico"}],"actividades":[{"fecha":"","franja":"traslado|manana|tarde|noche","nombre":"","lugar":"igual a lugares.nombre o vacío"}],"resumen_dias":[{"fecha":"","resumen":""}],"checklist":[{"texto":"","detalle":"","categoria":"documentos|transporte|alojamiento|entradas|conectividad|clima|equipaje|otros","critico":false}]}\nLas ciudades van en orden y sin huecos: la salida de una ciudad es la llegada a la siguiente. Entre 4 y 8 lugares por ciudad.`;
+}
+function applyGen(g){
+  const t=buildTrip({...S.meta},g);
+  if(!t.ciudades.length)throw {code:'vacio'};
+  S.ciudades=t.ciudades;S.lugares=t.lugares;S.actividades=t.actividades;S.dias=t.dias;
+  S.reservas=S.reservas.filter(r=>!/^b-(hotel|tr)-/.test(r.id)).concat(t.reservas);
+  const have=new Set(S.checklist.map(c=>c.texto));t.checklist.forEach((c,i)=>{if(!have.has(c.texto))S.checklist.push({...c,id:'cg'+Date.now().toString(36)+i});});
+  syncCities();commit('ciudades','dias','lugares','actividades','reservas','checklist');
+  $('#layer').innerHTML='';ui.routeOpen=false;render();toast('Recorrido cargado. Podés cambiar lo que quieras.');
+}
+function parseGen(txt){const a=txt.indexOf('{'),b=txt.lastIndexOf('}');if(a<0||b<a)throw {code:'json'};try{return JSON.parse(txt.slice(a,b+1));}catch(e){throw {code:'json'};}}
+function suggestSheet(){
+  const chat=[];let sample=null;const m={nombre:S.meta.nombre,desde:S.meta.desde,hasta:S.meta.hasta,pais:S.meta.pais||''};
+  const has=S.ciudades.length||S.actividades.length;
+  $('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Sugerir recorrido</h3>
+   <p class="small muted">${h(m.nombre)}, del ${fd(m.desde)} al ${fd(m.hasta)}.${has?' <b>Reemplaza el recorrido, los lugares y las actividades que cargaste.</b> Las reservas confirmadas, gastos, fotos y documentos quedan.':''}</p>
+   <div id="sgchat" hidden style="display:flex;flex-direction:column;gap:8px"><span class="small muted">Contale a Claude adónde querés ir, con quién, qué te gusta y el ritmo. Te propone un recorrido y lo ajustan juntos.</span>
+     <div class="chat" id="sgmsgs"></div>
+     <div class="form" style="grid-template-columns:1fr auto;align-items:end"><div class="f"><label for="sg_m" class="small">Tu mensaje</label><textarea id="sg_m" style="min-height:60px" placeholder="Ej.: Tokio, Kioto y Osaka; nos gustan los templos, la comida y caminar"></textarea></div><button class="btn" id="sgsend">Enviar</button></div></div>
+   <div id="sgoff" style="display:flex;flex-direction:column;gap:8px">
+     <span class="small muted">Desde la app instalada no se puede charlar con Claude directamente. Hacelo así:</span>
+     <div class="form" style="grid-template-columns:1fr"><div class="f"><label for="sg_w">1. Qué querés (opcional)</label><textarea id="sg_w" style="min-height:56px" placeholder="Ej.: Tokio, Kioto y Osaka; nos gustan los templos y la comida"></textarea></div></div>
+     <button class="btn" id="sgcopy">2. Copiar pedido para Claude</button>
+     <span class="small muted">3. Pegalo en una charla con Claude (app de Claude o claude.ai) y copiá su respuesta completa.</span>
+     <div class="form" style="grid-template-columns:1fr"><div class="f"><label for="sg_r">4. Pegá acá la respuesta de Claude</label><textarea id="sg_r" style="min-height:90px"></textarea></div></div>
+     <button class="btn seal" id="sgpaste">5. Cargar recorrido</button></div>
+   <span class="small" id="sgmsg"></span>
+   <div class="acts"><button class="btn" data-closelayer>Cancelar</button><button class="btn seal" id="sggen" hidden>Armar el recorrido con lo charlado</button></div></div></div>`;
+  $('.scrim').addEventListener('click',e=>{if(e.target.classList.contains('scrim'))closeLayer();});
+  const err=e=>e&&e.code==='json'?'No encontré el recorrido en lo que pegaste. Copiá la respuesta completa de Claude.':e&&e.code==='vacio'?'La respuesta no trae ciudades.':e&&e.code==='rate_limited'?'Claude está ocupado, probá en un rato.':'No se pudo armar el recorrido. Probá de nuevo.';
+  (async()=>{try{sample=await (window.claude&&window.claude.use?window.claude.use('sample'):null);}catch(e){}
+    if(!sample)return;$('#sgchat').hidden=false;$('#sgoff').hidden=true;$('#sggen').hidden=false;})();
+  $('#sgcopy').onclick=()=>{const w=$('#sg_w').value.trim();copy(genPrompt(m,'Viajero: '+(w||'Proponé un recorrido razonable para este viaje, con lo imprescindible.')),'Pedido copiado. Pegalo en Claude.');};
+  $('#sgpaste').onclick=()=>{try{applyGen(parseGen($('#sg_r').value));}catch(e){$('#sgmsg').textContent=err(e);}};
+  const SYS='Sos un planificador de viajes que habla en español rioplatense, breve y concreto. Ayudás a armar un itinerario día por día. Hacé como mucho dos preguntas por respuesta. No inventes horarios ni precios exactos: si hacen falta, decí que hay que verificarlos. Cuando sepas qué le gusta, proponé un recorrido con ciudades, noches y lo principal de cada día.';
+  const paint=()=>{$('#sgmsgs').innerHTML=chat.map(x=>`<div class="msg ${x.role==='user'?'u':'a'}">${h(x.content)}</div>`).join('');const c=$('#sgmsgs');c.scrollTop=c.scrollHeight;};
+  $('#sgsend').onclick=async()=>{const t=$('#sg_m').value.trim();if(!t||!sample)return;
+    chat.push({role:'user',content:t});$('#sg_m').value='';chat.push({role:'assistant',content:'…'});paint();
+    const msgs=chat.slice(0,-1).map((x,i)=>i===0?{role:'user',content:SYS+`\nViaje: ${m.nombre}. Fechas: ${m.desde} a ${m.hasta}.`+'\n\n'+x.content}:x);
+    try{const r=await sample(msgs,{cache:false,onText:({text})=>{chat[chat.length-1].content=text||'…';paint();}});chat[chat.length-1].content=r.text;paint();}
+    catch(e){chat.pop();paint();$('#sgmsg').textContent=err(e);}};
+  $('#sggen').onclick=async()=>{if(!sample)return;const b=$('#sggen');b.disabled=true;b.textContent='Armando…';
+    const conv=chat.length?chat.map(x=>(x.role==='user'?'Viajero: ':'Planificador: ')+x.content).join('\n\n'):'Viajero: Proponé un recorrido razonable para este viaje, con lo imprescindible.';
+    try{applyGen(await sample.json(genPrompt(m,conv),{modelTier:'complex',cache:false}));}
+    catch(e){b.disabled=false;b.textContent='Armar el recorrido con lo charlado';$('#sgmsg').textContent=err(e);}};
 }
 function importTrip(){$('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Importar viaje</h3><p class="small muted">Pegá el respaldo de un viaje (lo copiás con “Copiar respaldo” en Pendientes → Ajustes, en la app de Claude o en otro teléfono). Se agrega como un viaje nuevo.</p><div class="form" style="grid-template-columns:1fr"><div class="f"><textarea id="imp" style="min-height:160px"></textarea></div></div><div class="acts"><span class="small" id="impmsg"></span><div class="row"><button class="btn" data-closelayer>Cancelar</button><button class="btn primary" id="impok">Importar</button></div></div></div></div>`;
   $('#impok').onclick=()=>{try{const o=JSON.parse($('#imp').value);if(!o||!o.meta||!o.dias)throw 0;const id=(o.meta.id&&!TRIPS.some(t=>t.id===o.meta.id))?o.meta.id:slug(o.meta.nombre)+'-'+Date.now().toString(36).slice(-4);o.meta.id=id;const st={};DOCKEYS.forEach(k=>st[k]=o[k]??(k==='meta'?{}:[]));
@@ -1089,7 +1137,7 @@ function restore(){$('#layer').innerHTML=`<div class="scrim"><div class="sheet">
 
 // ---------- eventos ----------
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-jump],[data-goday],[data-addact],[data-editact],[data-editday],[data-swapzjj],[data-mapcity],[data-mapcat],[data-mapall],[data-mz],[data-mylocation],[data-tilesdl],[data-pcity],[data-pfilt],[data-routeopen],[data-cup],[data-cdown],[data-editcity],[data-addcity],[data-tripdates],[data-applyroute],[data-addphotos],[data-photo],[data-openatt],[data-trips],[data-opentrip],[data-newtrip],[data-importtrip],[data-closelayer],[data-visit],[data-discard],[data-editplace],[data-addplace],[data-taxi],[data-bkf],[data-addbk],[data-editbk],[data-confirmbk],[data-adddoc],[data-editdoc],[data-addgasto],[data-editgasto],[data-addck],[data-editck],[data-copyck],[data-backup],[data-restore],#sync');
+  const t=e.target.closest('[data-jump],[data-goday],[data-addact],[data-editact],[data-editday],[data-swapzjj],[data-mapcity],[data-mapcat],[data-mapall],[data-mz],[data-mylocation],[data-tilesdl],[data-pcity],[data-pfilt],[data-routeopen],[data-cup],[data-cdown],[data-editcity],[data-addcity],[data-tripdates],[data-applyroute],[data-addphotos],[data-photo],[data-openatt],[data-trips],[data-opentrip],[data-newtrip],[data-suggest],[data-importtrip],[data-closelayer],[data-visit],[data-discard],[data-editplace],[data-addplace],[data-taxi],[data-bkf],[data-addbk],[data-editbk],[data-confirmbk],[data-adddoc],[data-editdoc],[data-addgasto],[data-editgasto],[data-addck],[data-editck],[data-copyck],[data-backup],[data-restore],#sync');
   if(!t)return; const ds=t.dataset;
   if(ds.jump)return jumpTo(ds.jump);
   if(ds.goday){e.preventDefault();return jumpTo(ds.goday);}
@@ -1113,6 +1161,7 @@ document.addEventListener('click',e=>{
   if('trips' in ds)return tripsSheet();
   if(ds.opentrip)return openTrip(ds.opentrip);
   if('newtrip' in ds)return newTripSheet();
+  if('suggest' in ds)return suggestSheet();
   if('importtrip' in ds)return importTrip();
   if('closelayer' in ds)return closeLayer();
   if(ds.photo)return viewPhoto(ds.photo);
