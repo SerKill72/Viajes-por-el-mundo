@@ -3,7 +3,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="China 2027">
+<meta name="apple-mobile-web-app-title" content="Mis viajes">
 <meta name="theme-color" content="#F4F6F4">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="leaflet/leaflet.css">
@@ -48,7 +48,15 @@ header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;backgroun
 header.top .wrap{display:flex;align-items:center;gap:12px;padding-block:10px}
 .brand{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
 .stamp{flex:none;width:38px;height:38px;border-radius:7px;background:var(--seal);color:#fff;display:grid;place-items:center;font-family:var(--f-cn);font-size:17px;font-weight:700;line-height:1;letter-spacing:0;box-shadow:inset 0 0 0 2px color-mix(in srgb,#fff 25%,transparent)}
+.brand{border:0;background:none;padding:0;color:inherit;cursor:pointer}
 .brand h1{font-size:17px;font-weight:700}
+.caret{font-size:12px;color:var(--muted);font-weight:400}
+.chat{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto;padding:4px 0}
+.msg{padding:9px 12px;border-radius:12px;font-size:14px;max-width:88%;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.u{align-self:flex-end;background:var(--ink);color:var(--paper);border-bottom-right-radius:4px}
+.msg.a{align-self:flex-start;background:var(--soft);border-bottom-left-radius:4px}
+.trow{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.trow:first-child{border-top:0}
 .brand .sub{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sync{flex:none;display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);background:var(--soft);border-radius:99px;padding:4px 9px;border:0}
 .sync i{width:7px;height:7px;border-radius:50%;background:var(--muted)}
@@ -170,6 +178,8 @@ nav.tabs .dot{position:absolute;top:8px;right:calc(50% - 17px);min-width:16px;he
 .vlab{fill:var(--ink);paint-order:stroke;stroke:var(--card);stroke-width:.25em;font-family:var(--f-body);font-weight:500}
 .lcity span{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#C23B22;color:#fff;font:700 13px/1 var(--f-display);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)}
 .leaflet-container{font-family:var(--f-body);background:var(--soft)}
+.leaflet-control-layers{font-size:12px;border-radius:9px!important}
+.leaflet-control-layers-base label{margin:2px 0}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 .plist{display:flex;flex-direction:column}
@@ -273,8 +283,8 @@ table.tb td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 </style>
 
 <header class="top"><div class="wrap">
-  <div class="brand"><div class="stamp" aria-hidden="true">中国</div>
-    <div style="min-width:0"><h1>China 2027</h1><div class="sub" id="hsub">27 ene – 15 feb · 17 noches en China</div></div></div>
+  <button class="brand" type="button" data-trips aria-label="Cambiar de viaje"><div class="stamp" id="hstamp" aria-hidden="true">中国</div>
+    <div style="min-width:0;text-align:left"><h1 id="htitle">China 2027 <span class="caret">▾</span></h1><div class="sub" id="hsub">27 ene – 15 feb · 17 noches en China</div></div></button>
   <button class="sync" id="sync" type="button" title="Estado de guardado"><i></i><span>Cargando</span></button>
 </div></header>
 <main><div class="wrap" id="view"></div></main>
@@ -319,8 +329,22 @@ const CITYCOL={beijing:'#C23B22',xian:'#B7791F',chengdu:'#2A7A67',chongqing:'#7A
 const DOCKEYS=['meta','ciudades','dias','actividades','lugares','reservas','documentos','checklist','gastos','fotos'];
 
 // ---------- estado ----------
-let S={}; DOCKEYS.forEach(k=>S[k]=clone(BASE[k]??[]));
-const LS='china2027-v1';
+const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k)||'null');}catch(e){return null;}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){return false;}};
+const CHINA_ID='china-2027', TRIPS_KEY='viajes-v1', CUR_KEY='viaje-actual';
+let TRIPS=lsGet(TRIPS_KEY)||[{id:CHINA_ID,nombre:BASE.meta.nombre,desde:BASE.meta.desde,hasta:BASE.meta.hasta}];
+if(!TRIPS.some(t=>t.id===CHINA_ID))TRIPS.unshift({id:CHINA_ID,nombre:BASE.meta.nombre,desde:BASE.meta.desde,hasta:BASE.meta.hasta});
+let CUR=lsGet(CUR_KEY)||CHINA_ID; if(!TRIPS.some(t=>t.id===CUR))CUR=CHINA_ID;
+const IS_BASE=CUR===CHINA_ID;
+const lsKeyFor=id=>id===CHINA_ID?'china2027-v1':'viaje-'+id;
+const colFor=id=>id===CHINA_ID?'viaje':'viaje_'+id;
+const LS=lsKeyFor(CUR), COL=colFor(CUR);
+function daysBetween(desde,hasta){const out=[];for(let f=desde,i=1;f<=hasta&&i<=120;f=addDays(f,1),i++)out.push({fecha:f,n:i,ciudad:'',titulo:'',notas:'',estado:'propuesto'});return out;}
+function emptyTrip(t){return {meta:{id:t.id,nombre:t.nombre,desde:t.desde,hasta:t.hasta,destino:t.destino||'',pais:t.pais||'',moneda:t.moneda||'',viajeros:t.viajeros||['Sergio'],tc_cny_por_usd:null,sello:t.sello||''},
+  ciudades:[],dias:daysBetween(t.desde,t.hasta),actividades:[],lugares:[],reservas:[],documentos:[{id:'d-pasaporte',tipo:'Pasaporte',titular:'',vencimiento:'',notas:'Verificar vigencia.',adjuntos:[]}],checklist:[],gastos:[],fotos:[]};}
+let S={}; {const e=IS_BASE?BASE:emptyTrip(TRIPS.find(t=>t.id===CUR)); DOCKEYS.forEach(k=>S[k]=clone(e[k]??[]));}
+const PUNTOS=()=>S.meta.id===CHINA_ID?BASE.puntos:[];
+const isChina=()=>S.meta.id===CHINA_ID||S.meta.pais==='CN';
 let pending=new Set();
 try{const c=JSON.parse(localStorage.getItem(LS)||'null'); if(c&&c.S){DOCKEYS.forEach(k=>{if(c.S[k]!=null)S[k]=c.S[k];}); (c.pending||[]).forEach(k=>pending.add(k));}}catch(e){}
 const ui={tab:'itinerario',placeCity:'todas',placeFilter:'todos',bkFilter:'todas',mapFocus:null,mapSel:null,mapCat:'todo',mapDay:'',dragging:false,scrolledToday:false};
@@ -331,7 +355,7 @@ function saveUi(){try{localStorage.setItem(LS+'-ui',JSON.stringify({placeCity:ui
 // ---------- sincronización ----------
 let db=null, syncState='local', writing=false, timer=null, reached=false;
 function setSync(st,txt){syncState=st;const b=$('#sync');b.className='sync '+({ok:'ok',busy:'busy',off:'off',local:''}[st]||'');b.lastChild.textContent=txt;}
-function commit(...keys){keys.forEach(k=>pending.add(k));saveLocal();if(db){setSync('busy','Guardando');clearTimeout(timer);timer=setTimeout(flush,700);}else setSync('local','En este equipo');}
+function commit(...keys){keys.forEach(k=>pending.add(k));saveLocal();if(keys.includes('meta'))touchTrip();if(db){setSync('busy','Guardando');clearTimeout(timer);timer=setTimeout(flush,700);}else setSync('local','En este equipo');}
 async function flush(){
   if(!db||writing)return; writing=true;
   try{
@@ -339,7 +363,7 @@ async function flush(){
       const k=[...pending][0];
       const body=k==='meta'?S.meta:{items:S[k]};
       const snapshot=JSON.stringify(body);
-      await db.doc('viaje/'+k).set(JSON.parse(snapshot));
+      await db.doc(COL+'/'+k).set(JSON.parse(snapshot));
       if(JSON.stringify(k==='meta'?S.meta:{items:S[k]})===snapshot)pending.delete(k);
       saveLocal();
     }
@@ -353,14 +377,20 @@ async function flush(){
   setSync('busy','Conectando');
   const t=setTimeout(()=>{if(!reached)setSync('off','Sin conexión');},10000);
   DOCKEYS.forEach(k=>{
-    db.doc('viaje/'+k).onSnapshot(snap=>{
+    db.doc(COL+'/'+k).onSnapshot(snap=>{
       if(!snap.fromCache){reached=true;clearTimeout(t);if(!pending.size&&!writing)setSync('ok','Guardado');}
       if(snap.hasPendingWrites||pending.has(k))return;
       if(snap.exists){const d=snap.data();const v=k==='meta'?d:d.items;if(v!=null&&JSON.stringify(v)!==JSON.stringify(S[k])){S[k]=v;saveLocal();scheduleRender();}}
     },err=>{setSync('off','Sin conexión');});
   });
+  db.doc('indice/viajes').onSnapshot(snap=>{if(!snap.exists||snap.hasPendingWrites)return;const items=(snap.data().items)||[];let ch=false;
+    items.forEach(t=>{const i=TRIPS.findIndex(x=>x.id===t.id);if(i<0){TRIPS.push(t);ch=true;}else if(JSON.stringify(TRIPS[i])!==JSON.stringify(t)){TRIPS[i]=t;ch=true;}});
+    if(ch){lsSet(TRIPS_KEY,TRIPS);scheduleRender();}
+    if(TRIPS.some(t=>!items.some(x=>x.id===t.id)))saveTripIndex();},()=>{});
   if(pending.size)flush();
 })();
+async function saveTripIndex(){lsSet(TRIPS_KEY,TRIPS);if(db){try{await db.doc('indice/viajes').set({items:TRIPS});}catch(e){}}}
+function touchTrip(){const t=TRIPS.find(x=>x.id===CUR);if(t&&(t.nombre!==S.meta.nombre||t.desde!==S.meta.desde||t.hasta!==S.meta.hasta)){Object.assign(t,{nombre:S.meta.nombre,desde:S.meta.desde,hasta:S.meta.hasta});saveTripIndex();}}
 let rq=false; function scheduleRender(){if(rq)return;rq=true;requestAnimationFrame(()=>{rq=false;if(!ui.dragging&&!$('#layer .scrim'))render();else ui.needRender=true;});}
 
 // ---------- consultas ----------
@@ -372,9 +402,9 @@ const dayCities=d=>d.ciudades||[d.ciudad];
 const pill=(st)=>`<span class="pill st-${h(st)}">${h(ESTADOS[st]||st)}</span>`;
 const prio=p=>`<span class="pill pr-${h(p)}">${h(PRIOS[p]||p)}</span>`;
 function tripNow(){
-  const cn=todayIn('Asia/Shanghai'), ar=todayIn('America/Argentina/Buenos_Aires');
+  const ar=todayIn('America/Argentina/Buenos_Aires'), cn=isChina()?todayIn('Asia/Shanghai'):todayIn(Intl.DateTimeFormat().resolvedOptions().timeZone);
   if(ar<S.meta.desde) return {mode:'antes',dias:Math.round((pd(S.meta.desde)-pd(ar))/864e5)};
-  const f=cn>S.meta.hasta?null:(cn<'2027-01-29'?ar:cn);
+  const f=cn>S.meta.hasta?null:(isChina()&&S.meta.id===CHINA_ID&&cn<'2027-01-29'?ar:cn);
   if(f&&f<=S.meta.hasta){const d=dayByDate(f);return {mode:'durante',fecha:f,dia:d};}
   return {mode:'despues'};
 }
@@ -382,6 +412,7 @@ function tripNow(){
 // ---------- alertas ----------
 function dayAlerts(f){
   const out=[]; const dow=pd(f).getUTCDay();
+  if(S.meta.id!==CHINA_ID)return out;
   if(f==='2027-02-05')out.push(['crit','春','Víspera del Año Nuevo Chino','Horarios especiales, comercios cerrados temprano y mucha gente en las calles.']);
   else if(f==='2027-02-06')out.push(['crit','春','Año Nuevo Chino','Día de mayor movimiento. Tren a Chongqing: llegar con tiempo a la estación.']);
   else if(inCNY(f))out.push(['warn','春','Feriado de Año Nuevo (hasta el 13/02)','Esperar aglomeraciones, horarios especiales y trenes llenos. Confirmar reservas.']);
@@ -395,6 +426,10 @@ function dayAlerts(f){
 }
 function allAlerts(){
   const out=[];
+  if(S.meta.id!==CHINA_ID){const pend=S.reservas.filter(b=>!['confirmado','realizado','cancelado'].includes(b.estado));
+    if(pend.length)out.push(['warn','!',`${pend.length} reservas sin confirmar`,pend.slice(0,6).map(b=>b.tipo==='hotel'?'hotel '+CITY[b.ciudad].nombre:b.origen+(b.destino?' → '+b.destino:'')).join(', ')+(pend.length>6?'…':'.'),null]);
+    const crit=S.checklist.filter(c=>c.critico&&!c.hecho);if(crit.length)out.push(['crit','!',`${crit.length} pendientes críticos`,crit.map(c=>c.texto).join(', ')+'.',null]);
+    return out;}
   const ck=id=>(S.checklist.find(c=>c.id===id)||{}).hecho;
   if(!ck('c3'))out.push(['crit','证','Visa o exención de ingreso sin resolver','La exención turística publicada para argentinos vence el 31/12/2026 y la estadía supera las 240 h del régimen de tránsito.',null]);
   const vv=bookingById('b-vuelo-vuelta'); if(vv&&!['confirmado','realizado'].includes(vv.estado))out.push(['crit','飞','Vuelo de regreso sin confirmar','Shanghái → Buenos Aires, 15/02 por la mañana. Verificar conexión y fecha de llegada.','2027-02-15']);
@@ -428,6 +463,7 @@ window.addEventListener('hashchange',route);
 function render(){
   ui.needRender=false; syncCities();
   renderTabs();
+  $('#htitle').firstChild.textContent=S.meta.nombre+' ';document.title=S.meta.nombre;$('#hstamp').textContent=S.meta.sello||(isChina()?'中国':(S.meta.nombre||'?').replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g,'').slice(0,2).toUpperCase());
   const now=tripNow();
   $('#hsub').textContent=now.mode==='antes'?`Faltan ${now.dias} días · ${fd(S.meta.desde)} – ${fd(S.meta.hasta)}`:now.mode==='durante'&&now.dia?`Hoy: día ${now.dia.n} · ${CITY[now.dia.ciudad].nombre}`:`${fd(S.meta.desde)} – ${fd(S.meta.hasta)} · ${totalNights()} noches`;
   const v=$('#view');
@@ -447,11 +483,11 @@ function routeCard(){
    :`<div class="route" style="margin:0">${S.ciudades.map(c=>`<span class="c">${h(c.nombre)}</span><span class="small">${c.noches?c.noches+'n':'visita'}</span>`).join('<span>→</span>')}</div>`}
   </div>`;
 }
-function applyRoute(){
+function applyRoute(){assignDays(S);commit('ciudades','dias');}
+function assignDays(S){
   S.ciudades.sort((a,b)=>(a.desde||'').localeCompare(b.desde||'')||(a.hasta||'').localeCompare(b.hasta||''));
   S.dias.forEach(d=>{const cs=S.ciudades.filter(c=>c.desde&&c.desde<=d.fecha&&(c.hasta||c.desde)>=d.fecha).map(c=>c.id);
-    if(cs.length){d.ciudades=cs;d.ciudad=cs[cs.length-1];}else{d.ciudades=['vuelo'];d.ciudad='vuelo';}});
-  commit('ciudades','dias');
+    if(cs.length){d.ciudades=cs;d.ciudad=cs[cs.length-1];}else{const first=S.ciudades[0],last=S.ciudades[S.ciudades.length-1];const v=first&&(d.fecha<first.desde||d.fecha>last.hasta)?'vuelo':'';d.ciudades=[v];d.ciudad=v;}});
 }
 function setTripDates(desde,hasta){
   if(!desde||!hasta||hasta<desde){toast('Revisá las fechas');return false;}
@@ -509,11 +545,82 @@ async function viewPhoto(id){
   $('#pclose').onclick=()=>{$('#layer').innerHTML='';if(ui.needRender)render();};
   $('#pedit').onclick=()=>editPhoto(id);
   const sb=$('#pshare');if(sb)sb.onclick=async()=>{try{let b=await idbGet(f.id).catch(()=>null);if(!b&&f.url){b=await (await fetch(f.url)).blob();}const file=new File([b],(p?p.nombre:'China 2027')+'.jpg',{type:'image/jpeg'});
-    if(navigator.canShare({files:[file]}))await navigator.share({files:[file],title:'China 2027',text:[p&&p.nombre,f.nota].filter(Boolean).join(' · ')});else toast('Este navegador no permite compartir archivos');}catch(e){if(e&&e.name!=='AbortError')toast('No se pudo compartir');}};
+    if(navigator.canShare({files:[file]}))await navigator.share({files:[file],title:S.meta.nombre,text:[p&&p.nombre,f.nota].filter(Boolean).join(' · ')});else toast('Este navegador no permite compartir archivos');}catch(e){if(e&&e.name!=='AbortError')toast('No se pudo compartir');}};
 }
 function editPhoto(id){const f=S.fotos.find(x=>x.id===id);
   sheet('Foto',[{k:'fecha',l:'Día',t:'select',o:dayOpts(),w:1},{k:'lugarId',l:'Lugar',t:'select',o:[['__null','Sin lugar'],...S.lugares.map(p=>[p.id,p.nombre+' ('+CITY[p.ciudad].nombre+')'])],w:1},{k:'nota',l:'Nota',t:'area',w:1}],{...f,lugarId:f.lugarId||'__null'},
   {onSave:o=>{Object.assign(f,o);commit('fotos');},onDelete:()=>{S.fotos=S.fotos.filter(x=>x.id!==id);idbDel(id);commit('fotos');}});}
+
+// ---------- VIAJES ----------
+function tripsSheet(){
+  const rows=TRIPS.map(t=>`<div class="trow"><div style="flex:1;min-width:0"><b>${h(t.nombre)}</b>${t.id===CUR?' <span class="pill st-confirmado">Abierto</span>':''}<div class="small muted">${t.desde?fd(t.desde)+' – '+fd(t.hasta):''}</div></div>${t.id===CUR?'':`<button class="btn sm" data-opentrip="${h(t.id)}">Abrir</button>`}</div>`).join('');
+  $('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Mis viajes</h3><div>${rows}</div>
+   <div class="acts"><div class="row"><button class="btn" data-importtrip>Importar viaje</button>${CUR!==CHINA_ID?'<button class="btn danger" id="tdel">Borrar este viaje</button>':''}</div><div class="row"><button class="btn" data-closelayer>Cerrar</button><button class="btn seal" data-newtrip>+ Nuevo viaje</button></div></div></div></div>`;
+  $('.scrim').addEventListener('click',e=>{if(e.target.classList.contains('scrim'))closeLayer();});
+  const del=$('#tdel');if(del)del.onclick=()=>{if(!del.dataset.c){del.dataset.c=1;del.textContent='Tocá de nuevo para borrar';return;}TRIPS=TRIPS.filter(t=>t.id!==CUR);saveTripIndex();try{localStorage.removeItem(LS);}catch(e){}openTrip(CHINA_ID);};
+}
+function closeLayer(){$('#layer').innerHTML='';if(ui.needRender)render();}
+function openTrip(id){lsSet(CUR_KEY,id);location.hash='itinerario';location.reload();}
+const slug=t=>(t||'viaje').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,30)||'viaje';
+function buildTrip(meta,gen){
+  const t=emptyTrip(meta);
+  if(gen){
+    const cid={};(gen.ciudades||[]).forEach((c,i)=>{const id=slug(c.nombre)+'-'+i;cid[(c.nombre||'').toLowerCase()]=id;
+      t.ciudades.push({id,nombre:String(c.nombre||'Ciudad'),cn:String(c.nombre_local||''),provincia:String(c.region||''),lat:isFinite(c.lat)?+c.lat:null,lng:isFinite(c.lng)?+c.lng:null,desde:c.desde,hasta:c.hasta,noches:Math.max(0,Math.round((pd(c.hasta)-pd(c.desde))/864e5))||0,perfil:String(c.descripcion||''),zona:String(c.donde_dormir||'')});
+      t.reservas.push({id:'b-hotel-'+id,tipo:'hotel',ciudad:id,fecha:c.desde,checkout:c.hasta,noches:Math.max(0,Math.round((pd(c.hasta)-pd(c.desde))/864e5)),zona:String(c.donde_dormir||''),categoria:'',hotel:'',direccion_en:'',direccion_cn:'',contacto:'',horario_checkin:'',cancelacion:'',desayuno:'',estado:'propuesto',hora_salida:'',hora_llegada:'',numero:'',compania:'',asientos:'',pasajeros:'',localizador:'',precio:null,moneda:'USD',notas:'',adjuntos:[]});});
+    t.reservas=t.reservas.filter(b=>b.noches>0);
+    const lid={};(gen.lugares||[]).forEach((p,i)=>{const c=cid[(p.ciudad||'').toLowerCase()];if(!c)return;const id=c+'-'+slug(p.nombre)+'-'+i;lid[(p.nombre||'').toLowerCase()]=id;
+      t.lugares.push({id,ciudad:c,nombre:String(p.nombre),nombre_local:String(p.nombre_local||''),descripcion:String(p.descripcion||''),tiempo:String(p.tiempo||''),prioridad:PRIOS[p.prioridad]?p.prioridad:'recomendado',categoria:CATS[p.categoria]?p.categoria:'otro',lat:isFinite(p.lat)?+p.lat:null,lng:isFinite(p.lng)?+p.lng:null,visitado:false,horario:'',entradas:'',notas:String(p.consejo||''),adjuntos:[]});});
+    (gen.traslados||[]).forEach((x,i)=>t.reservas.push({id:'b-tr-'+i,tipo:['vuelo','tren','transfer'].includes(x.tipo)?x.tipo:'transfer',fecha:x.fecha,origen:String(x.origen||''),destino:String(x.destino||''),duracion:String(x.duracion||''),estado:'pendiente',hora_salida:'',hora_llegada:'',numero:'',compania:'',asientos:'',pasajeros:'',localizador:'',precio:null,moneda:'USD',notas:String(x.notas||''),adjuntos:[]}));
+    let k=0;(gen.actividades||[]).forEach(a=>{if(!a.fecha||a.fecha<meta.desde||a.fecha>meta.hasta)return;t.actividades.push({id:'a'+(++k),fecha:a.fecha,franja:['traslado','manana','tarde','noche'].includes(a.franja)?a.franja:'manana',orden:k,nombre:String(a.nombre||''),lugarId:lid[(a.lugar||'').toLowerCase()]||null,horario:null,requiere_reserva:!!a.requiere_reserva,estado:'propuesto',costo_cny:null,notas:''});});
+    (gen.checklist||[]).forEach((c,i)=>t.checklist.push({id:'c'+i,texto:String(c.texto||''),detalle:String(c.detalle||''),cat:CKCATS[c.categoria]?c.categoria:'otros',critico:!!c.critico,hecho:false}));
+    (gen.resumen_dias||[]).forEach(r=>{const d=t.dias.find(x=>x.fecha===r.fecha);if(d)d.titulo=String(r.resumen||'');});
+  }
+  assignDays(t);
+  return t;
+}
+function createTrip(meta,gen){
+  const id=slug(meta.nombre)+'-'+Date.now().toString(36).slice(-4);meta.id=id;
+  const st=buildTrip(meta,gen);
+  if(!lsSet(lsKeyFor(id),{S:st,pending:DOCKEYS,t:Date.now()})){toast('No hay espacio para guardar el viaje en este equipo');return;}
+  TRIPS.push({id,nombre:meta.nombre,desde:meta.desde,hasta:meta.hasta,pais:meta.pais||''});saveTripIndex().then(()=>openTrip(id));
+}
+function newTripSheet(){
+  const chat=[]; let sample=null;
+  $('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Nuevo viaje</h3>
+   <div class="form"><div class="f w"><label for="nt_n">Nombre</label><input id="nt_n" placeholder="Ej.: Japón 2028"></div>
+   <div class="f"><label for="nt_d">Salida</label><input id="nt_d" type="date"></div><div class="f"><label for="nt_h">Regreso</label><input id="nt_h" type="date"></div>
+   <div class="f w"><label for="nt_p">País</label><select id="nt_p"><option value="">Otro país</option><option value="CN">China</option></select></div></div>
+   <div id="ntchat" hidden style="margin-top:14px;display:flex;flex-direction:column;gap:8px"><b style="font-size:14px">Armalo charlando con Claude</b><span class="small muted">Contale adónde querés ir, cuántos días, con quién, qué te gusta y el ritmo. Te propone un recorrido y lo ajustan juntos.</span>
+     <div class="chat" id="ntmsgs"></div>
+     <div class="form" style="grid-template-columns:1fr auto;align-items:end"><div class="f"><label for="nt_m" class="small">Tu mensaje</label><textarea id="nt_m" style="min-height:60px" placeholder="Ej.: 15 días por Japón en abril, con mi pareja; nos gustan los templos, la comida y caminar"></textarea></div><button class="btn" id="ntsend">Enviar</button></div>
+     <span class="small muted" id="ntmsg"></span></div>
+   <div class="acts"><button class="btn" data-closelayer>Cancelar</button><div class="row"><button class="btn" id="ntempty">Crear vacío</button><button class="btn seal" id="ntgen" hidden>Armar el viaje con lo charlado</button></div></div></div></div>`;
+  const meta=()=>({nombre:$('#nt_n').value.trim()||'Nuevo viaje',desde:$('#nt_d').value,hasta:$('#nt_h').value,pais:$('#nt_p').value,viajeros:S.meta.viajeros});
+  $('#ntempty').onclick=()=>{const m=meta();if(!m.desde||!m.hasta||m.hasta<m.desde){toast('Elegí las fechas de salida y regreso');return;}createTrip(m,null);};
+  (async()=>{try{sample=await (window.claude&&window.claude.use?window.claude.use('sample'):null);}catch(e){}
+    if(!sample){$('#ntmsg')&&0;return;}$('#ntchat').hidden=false;$('#ntgen').hidden=false;})();
+  const SYS='Sos un planificador de viajes que habla en español rioplatense, breve y concreto. Ayudás a armar un itinerario día por día. Hacé como mucho dos preguntas por respuesta. No inventes horarios ni precios exactos: si hacen falta, decí que hay que verificarlos. Cuando tengas destino y fechas, proponé un recorrido con ciudades, noches y lo principal de cada día.';
+  const paint=()=>{$('#ntmsgs').innerHTML=chat.map(m=>`<div class="msg ${m.role==='user'?'u':'a'}">${h(m.content)}</div>`).join('');const c=$('#ntmsgs');c.scrollTop=c.scrollHeight;};
+  $('#ntsend').onclick=async()=>{const t=$('#nt_m').value.trim();if(!t||!sample)return;const m=meta();
+    chat.push({role:'user',content:t});$('#nt_m').value='';chat.push({role:'assistant',content:'…'});paint();
+    const msgs=chat.slice(0,-1).map((x,i)=>i===0?{role:'user',content:SYS+(m.desde?`\nFechas elegidas: ${m.desde} a ${m.hasta}.`:'')+'\n\n'+x.content}:x);
+    try{const r=await sample(msgs,{cache:false,onText:({text})=>{chat[chat.length-1].content=text||'…';paint();}});chat[chat.length-1].content=r.text;paint();}
+    catch(e){chat.pop();paint();$('#ntmsg').textContent=e&&e.code==='rate_limited'?'Claude está ocupado, probá en un rato.':'No se pudo hablar con Claude ahora.';}};
+  $('#ntgen').onclick=async()=>{const m=meta();if(!sample)return;if(!chat.length&&!m.nombre){toast('Contale primero qué viaje querés');return;}
+    const b=$('#ntgen');b.disabled=true;b.textContent='Armando el viaje…';
+    const conv=chat.map(x=>(x.role==='user'?'Viajero: ':'Planificador: ')+x.content).join('\n\n');
+    const prompt=`Armá el viaje acordado en esta conversación.${m.desde?` Fechas: ${m.desde} a ${m.hasta}.`:''} Nombre del viaje: ${m.nombre}.\n\nConversación:\n${conv}\n\nRespondé solo con un objeto JSON con esta forma (textos en español, fechas YYYY-MM-DD, coordenadas aproximadas en grados decimales, sin horarios ni precios):\n{"nombre":"","desde":"","hasta":"","pais":"código ISO de 2 letras del país principal","ciudades":[{"nombre":"","nombre_local":"nombre en el idioma local","region":"","lat":0,"lng":0,"desde":"","hasta":"","descripcion":"1-2 oraciones","donde_dormir":"zona recomendada"}],"traslados":[{"fecha":"","tipo":"vuelo|tren|transfer","origen":"","destino":"","duracion":"aprox.","notas":""}],"lugares":[{"ciudad":"igual a ciudades.nombre","nombre":"","nombre_local":"","descripcion":"","tiempo":"ej. 2–3 h","prioridad":"imprescindible|recomendado|opcional","categoria":"historia|naturaleza|mirador|barrio|moderno|gastronomia|espectaculo|otro","lat":0,"lng":0,"consejo":"un consejo práctico"}],"actividades":[{"fecha":"","franja":"traslado|manana|tarde|noche","nombre":"","lugar":"igual a lugares.nombre o vacío"}],"resumen_dias":[{"fecha":"","resumen":""}],"checklist":[{"texto":"","detalle":"","categoria":"documentos|transporte|alojamiento|entradas|conectividad|clima|equipaje|otros","critico":false}]}\nLas ciudades van en orden y sin huecos: la salida de una ciudad es la llegada a la siguiente. Entre 4 y 8 lugares por ciudad.`;
+    try{const g=await sample.json(prompt,{modelTier:'complex',cache:false});
+      const mm={...m,nombre:m.nombre!=='Nuevo viaje'?m.nombre:(g.nombre||m.nombre),desde:m.desde||g.desde,hasta:m.hasta||g.hasta,pais:m.pais||(g.pais==='CN'?'CN':(g.pais||''))};
+      if(!mm.desde||!mm.hasta){throw {code:'fechas'};}
+      createTrip(mm,g);}
+    catch(e){b.disabled=false;b.textContent='Armar el viaje con lo charlado';$('#ntmsg').textContent=e&&e.code==='fechas'?'Faltan las fechas: elegilas arriba.':'No se pudo armar el viaje. Probá de nuevo o con un pedido más corto.';}};
+}
+function importTrip(){$('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Importar viaje</h3><p class="small muted">Pegá el respaldo de un viaje (lo copiás con “Copiar respaldo” en Pendientes → Ajustes, en la app de Claude o en otro teléfono). Se agrega como un viaje nuevo.</p><div class="form" style="grid-template-columns:1fr"><div class="f"><textarea id="imp" style="min-height:160px"></textarea></div></div><div class="acts"><span class="small" id="impmsg"></span><div class="row"><button class="btn" data-closelayer>Cancelar</button><button class="btn primary" id="impok">Importar</button></div></div></div></div>`;
+  $('#impok').onclick=()=>{try{const o=JSON.parse($('#imp').value);if(!o||!o.meta||!o.dias)throw 0;const id=(o.meta.id&&!TRIPS.some(t=>t.id===o.meta.id))?o.meta.id:slug(o.meta.nombre)+'-'+Date.now().toString(36).slice(-4);o.meta.id=id;const st={};DOCKEYS.forEach(k=>st[k]=o[k]??(k==='meta'?{}:[]));
+    if(!lsSet(lsKeyFor(id),{S:st,pending:DOCKEYS,t:Date.now()})){$('#impmsg').textContent='No hay espacio en este equipo.';return;}
+    TRIPS=TRIPS.filter(t=>t.id!==id);TRIPS.push({id,nombre:o.meta.nombre,desde:o.meta.desde,hasta:o.meta.hasta,pais:o.meta.pais||''});saveTripIndex().then(()=>openTrip(id));}catch(e){$('#impmsg').textContent='El texto no es un respaldo de viaje válido.';}};}
 
 // ---------- ITINERARIO ----------
 function vItin(v,now){
@@ -536,7 +643,7 @@ function vItin(v,now){
   if(now.mode==='durante'&&now.fecha&&!ui.scrolledToday){ui.scrolledToday=true;setTimeout(()=>jumpTo(now.fecha,false),60);}
 }
 function dayCard(d,now){
-  const dd=pd(d.fecha); const cities=dayCities(d).map(c=>CITY[c].nombre).join(' → ');
+  const dd=pd(d.fecha); const cities=dayCities(d).filter(Boolean).map(c=>CITY[c].nombre).join(' → ')||'Sin ciudad asignada';
   const al=dayAlerts(d.fecha);
   const slots=FRANJAS.map(([fr,l,cn])=>{const list=actsOf(d.fecha,fr);
     if(fr==='traslado'&&!list.length)return `<div class="slot" data-slot="${d.fecha}|${fr}" style="display:none"><div class="slot-list"></div></div>`;
@@ -608,7 +715,7 @@ function proj(lat,lng){return [((lng-CHINA.lon0)*CHINA.k*CHINA.sx),((CHINA.lat1-
 function mapItems(){
   const dayPlaces=ui.mapDay?new Set(actsOf(ui.mapDay).map(a=>a.lugarId).filter(Boolean)):null;
   const dayCs=ui.mapDay?dayCities(dayByDate(ui.mapDay)):null;
-  let items=[...S.lugares.filter(p=>p.lat!=null&&!p.descartado).map(p=>({id:p.id,ciudad:p.ciudad,nombre:p.nombre,cn:p.nombre_local,lat:p.lat,lng:p.lng,kind:'lugar',visitado:p.visitado,prioridad:p.prioridad})),...BASE.puntos.map(p=>({...p,kind:p.tipo}))];
+  let items=[...S.lugares.filter(p=>p.lat!=null&&!p.descartado).map(p=>({id:p.id,ciudad:p.ciudad,nombre:p.nombre,cn:p.nombre_local,lat:p.lat,lng:p.lng,kind:'lugar',visitado:p.visitado,prioridad:p.prioridad})),...PUNTOS().map(p=>({...p,kind:p.tipo}))];
   const c=ui.mapCat;
   items=items.filter(i=>c==='todo'||(c==='lugar'?i.kind==='lugar':c==='hotel'?i.kind==='hotel':(i.kind==='estacion'||i.kind==='aeropuerto')));
   items.forEach(i=>{i.dim=(dayPlaces&&i.kind==='lugar'&&!dayPlaces.has(i.id))||(dayCs&&!dayCs.includes(i.ciudad));i.hoy=dayPlaces&&dayPlaces.has(i.id);});
@@ -628,14 +735,14 @@ function vMapa(v){
    <div class="mapctl"><button class="btn" data-mz="1" aria-label="Acercar">+</button><button class="btn" data-mz="-1" aria-label="Alejar">−</button>${leaf&&navigator.geolocation?'<button class="btn" data-mylocation aria-label="Mi ubicación">◎</button>':''}</div></div>
   <div class="legend"><span><i style="background:var(--seal)"></i>Atracciones</span><span><i style="background:var(--jade)"></i>Zona de hotel</span><span><i style="background:var(--sky)"></i>Estaciones y aeropuertos</span><span><i style="background:var(--seal);opacity:.35"></i>Ruta</span></div>
   <div id="mapinfo"></div>
-  ${leaf?`<div class="card pad small" style="display:flex;flex-direction:column;gap:8px"><b style="font-size:14px">Mapas sin conexión</b><span class="muted">Las zonas que mirás quedan guardadas en el teléfono. Para tener todas las ciudades del viaje, descargalas con wifi antes de salir.</span><div class="row"><button class="btn sm" data-tilesdl>Descargar mapas del viaje</button><span id="tilesmsg" class="muted"></span></div><span class="muted">Mapa: Amap (高德) · Ubicaciones aproximadas.</span></div>`:`<div class="small muted">Ubicaciones aproximadas. Para navegar, Amap busca cada lugar por su nombre en chino. En la versión instalada en el teléfono el mapa muestra las calles.</div>`}`;
+  ${leaf&&isChina()?`<div class="card pad small" style="display:flex;flex-direction:column;gap:8px"><b style="font-size:14px">Mapas sin conexión</b><span class="muted">Las zonas que mirás quedan guardadas en el teléfono. Para tener todas las ciudades del viaje, descargalas con wifi antes de salir. Se descarga el idioma elegido en el mapa (inglés o chino).</span><div class="row"><button class="btn sm" data-tilesdl>Descargar mapas del viaje</button><span id="tilesmsg" class="muted"></span></div><span class="muted">Mapa: Amap (高德) · Ubicaciones aproximadas.</span></div>`:`<div class="small muted">Ubicaciones aproximadas. Para navegar, Amap busca cada lugar por su nombre en chino. En la versión instalada en el teléfono el mapa muestra las calles.</div>`}`;
   $('#mapday').onchange=e=>{ui.mapDay=e.target.value;ui.mapFocus=ui.mapDay?(dayCities(dayByDate(ui.mapDay)).filter(c=>c!=='vuelo').pop()||null):null;render();};
   if(leaf)leafMap();else vecMap();
   if(ui.mapSel)showInfo(ui.mapSel);
 }
 function showInfo(id){
   ui.mapSel=id; const box=$('#mapinfo'); if(!box)return;
-  const it=mapItems().find(i=>i.id===id)||[...S.lugares.map(p=>({...p,cn:p.nombre_local,kind:'lugar'})),...BASE.puntos.map(p=>({...p,kind:p.tipo}))].find(i=>i.id===id);
+  const it=mapItems().find(i=>i.id===id)||[...S.lugares.map(p=>({...p,cn:p.nombre_local,kind:'lugar'})),...PUNTOS().map(p=>({...p,kind:p.tipo}))].find(i=>i.id===id);
   if(!it){box.innerHTML='';return;}
   const c=CITY[it.ciudad]; const p=it.kind==='lugar'?placeById(it.id):null;
   const days=p?S.actividades.filter(a=>a.lugarId===p.id).map(a=>dayByDate(a.fecha)).filter(Boolean):[];
@@ -643,7 +750,7 @@ function showInfo(id){
    ${p?`<p>${h(p.descripcion)}</p><div class="facts">${prio(p.prioridad)}<span class="pill">⏱ ${h(p.tiempo)}</span>${days.map(d=>`<a class="pill st-realizado" href="#itinerario" data-goday="${d.fecha}">Día ${d.n} · ${fd(d.fecha)}</a>`).join('')}</div>`:''}
    <div class="row"><button class="btn sm seal" data-taxi="${h(it.cn)}" data-taxies="${h(it.nombre)}" data-taxicity="${h(c?c.cn:'')}">Mostrar en chino</button><a class="btn sm" target="_blank" rel="noopener" href="${amap(it.cn,c&&c.cn)}">Abrir en Amap</a><a class="btn sm" target="_blank" rel="noopener" href="${apple(it.cn,it.lat,it.lng)}">Apple Maps</a></div></div>`;
 }
-function cityBounds(cid){const pts=[...S.lugares.filter(p=>p.ciudad===cid&&p.lat!=null),...BASE.puntos.filter(p=>p.ciudad===cid)];if(!pts.length){const c=CITY[cid];return [[c.lat-.05,c.lng-.05],[c.lat+.05,c.lng+.05]];}
+function cityBounds(cid){const pts=[...S.lugares.filter(p=>p.ciudad===cid&&p.lat!=null),...PUNTOS().filter(p=>p.ciudad===cid)];if(!pts.length){const c=CITY[cid];return [[c.lat-.05,c.lng-.05],[c.lat+.05,c.lng+.05]];}
   // ignorar puntos muy alejados (aeropuertos, excursiones) si dejan la ciudad muy chica
   const lats=pts.map(p=>p.lat).sort((a,b)=>a-b),lngs=pts.map(p=>p.lng).sort((a,b)=>a-b);return [[lats[0],lngs[0]],[lats[lats.length-1],lngs[lngs.length-1]]];}
 
@@ -652,18 +759,18 @@ let VB=null;
 function vecMap(){
   const box=$('#mapc'); const W=1000,H=700;
   const items=mapItems();
-  const pts=S.ciudades.map(c=>proj(c.lat,c.lng));
+  const CIT=S.ciudades.filter(c=>c.lat!=null);const pts=CIT.map(c=>proj(c.lat,c.lng));
   const routeD='M'+pts.map(p=>p.map(n=>n.toFixed(2)).join(',')).join(' L');
-  box.innerHTML=`<svg id="vsvg" viewBox="0 60 1000 640" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mapa interactivo del viaje"><path class="land" d="${CHINA.d}" vector-effect="non-scaling-stroke"/><path class="routeln" d="${routeD}" vector-effect="non-scaling-stroke"/><g id="vpins"></g><g id="vcities"></g></svg>`;
+  box.innerHTML=`<svg id="vsvg" viewBox="0 60 1000 640" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mapa interactivo del viaje">${isChina()?`<path class="land" d="${CHINA.d}" vector-effect="non-scaling-stroke"/>`:''}<path class="routeln" d="${routeD}" vector-effect="non-scaling-stroke"/><g id="vpins"></g><g id="vcities"></g></svg>`;
   const svg=$('#vsvg');
   const draw=()=>{const [x,y,w,hh]=VB;svg.setAttribute('viewBox',`${x} ${y} ${w} ${hh}`);const s=w/box.clientWidth;const zoomed=w<260;
     $('#vpins',svg).innerHTML=zoomed?items.map(i=>{const [px,py]=proj(i.lat,i.lng);return `<g class="vp ${i.dim?'dim':''}" data-pin="${h(i.id)}"><circle cx="${px.toFixed(3)}" cy="${py.toFixed(3)}" r="${(ui.mapSel===i.id?11:8)*s}" fill="${KCOL[i.kind]}" stroke="var(--card)" stroke-width="${2*s}"/>${w<40?`<text x="${(px+11*s).toFixed(3)}" y="${(py+4*s).toFixed(3)}" font-size="${12*s}" class="vlab">${h(i.nombre)}</text>`:''}</g>`;}).join(''):'';
-    $('#vcities',svg).innerHTML=S.ciudades.map((c,n)=>{const [px,py]=pts[n];const r=(zoomed?10:14)*s;return `<g class="cmark" data-mapcity="${c.id}"><circle cx="${px}" cy="${py}" r="${r}" style="${zoomed?'opacity:.55':''}"/><text x="${px}" y="${py}" style="font-size:${(zoomed?11:15)*s}px">${n+1}</text>${!zoomed||w>60?`<text class="lab" x="${px+r+4*s}" y="${py}" style="font-size:${15*s}px;stroke-width:${4*s}px">${h(c.nombre)}</text>`:''}</g>`;}).join('');
+    $('#vcities',svg).innerHTML=CIT.map((c,n)=>{const [px,py]=pts[n];const r=(zoomed?10:14)*s;return `<g class="cmark" data-mapcity="${c.id}"><circle cx="${px}" cy="${py}" r="${r}" style="${zoomed?'opacity:.55':''}"/><text x="${px}" y="${py}" style="font-size:${(zoomed?11:15)*s}px">${n+1}</text>${!zoomed||w>60?`<text class="lab" x="${px+r+4*s}" y="${py}" style="font-size:${15*s}px;stroke-width:${4*s}px">${h(c.nombre)}</text>`:''}</g>`;}).join('');
   };
   const aspect=()=>box.clientHeight/box.clientWidth;
   const fit=(x0,y0,x1,y1,pad=.15)=>{let w=Math.max(x1-x0,1.2),hh=Math.max(y1-y0,1.2);w*=1+pad*2;hh*=1+pad*2;const a=aspect();if(hh/w>a)w=hh/a;else hh=w*a;VB=[(x0+x1)/2-w/2,(y0+y1)/2-hh/2,w,hh];draw();};
   const fitCity=cid=>{const [[a0,o0],[a1,o1]]=cityBounds(cid);const p0=proj(a1,o0),p1=proj(a0,o1);fit(p0[0],p0[1],p1[0],p1[1]);};
-  const fitAll=()=>fit(-10,60,1010,700,0);
+  const fitAll=()=>{if(isChina())return fit(-10,60,1010,700,0);const ps=[...S.ciudades,...S.lugares].filter(c=>c.lat!=null).map(c=>proj(c.lat,c.lng));if(!ps.length)return fit(-10,60,1010,700,0);fit(Math.min(...ps.map(p=>p[0])),Math.min(...ps.map(p=>p[1])),Math.max(...ps.map(p=>p[0])),Math.max(...ps.map(p=>p[1])),.12);};
   window.__mapApi={fitCity,fitAll,zoom:f=>{const [x,y,w,hh]=VB;const nw=w/f,nh=hh/f;VB=[x+(w-nw)/2,y+(hh-nh)/2,nw,nh];draw();},sel:id=>{draw();}};
   if(ui.mapFocus)fitCity(ui.mapFocus);else if(VB&&ui.keepView)draw();else fitAll();
   ui.keepView=true;
@@ -688,23 +795,31 @@ const PI=Math.PI;
 function outCN(lat,lng){return lng<72.004||lng>137.8347||lat<.8293||lat>55.8271;}
 function tLat(x,y){let r=-100+2*x+3*y+.2*y*y+.1*x*y+.2*Math.sqrt(Math.abs(x));r+=(20*Math.sin(6*x*PI)+20*Math.sin(2*x*PI))*2/3;r+=(20*Math.sin(y*PI)+40*Math.sin(y/3*PI))*2/3;r+=(160*Math.sin(y/12*PI)+320*Math.sin(y*PI/30))*2/3;return r;}
 function tLng(x,y){let r=300+x+2*y+.1*x*x+.1*x*y+.1*Math.sqrt(Math.abs(x));r+=(20*Math.sin(6*x*PI)+20*Math.sin(2*x*PI))*2/3;r+=(20*Math.sin(x*PI)+40*Math.sin(x/3*PI))*2/3;r+=(150*Math.sin(x/12*PI)+300*Math.sin(x/30*PI))*2/3;return r;}
-function gcj(lat,lng){if(outCN(lat,lng))return [lat,lng];const a=6378245,ee=.00669342162296594323;let dLat=tLat(lng-105,lat-35),dLng=tLng(lng-105,lat-35);const rad=lat/180*PI;let m=Math.sin(rad);m=1-ee*m*m;const s=Math.sqrt(m);dLat=(dLat*180)/((a*(1-ee))/(m*s)*PI);dLng=(dLng*180)/(a/s*Math.cos(rad)*PI);return [lat+dLat,lng+dLng];}
-const TILE='https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}';
+function gcj(lat,lng){if(!isChina()||outCN(lat,lng))return [lat,lng];const a=6378245,ee=.00669342162296594323;let dLat=tLat(lng-105,lat-35),dLng=tLng(lng-105,lat-35);const rad=lat/180*PI;let m=Math.sin(rad);m=1-ee*m*m;const s=Math.sqrt(m);dLat=(dLat*180)/((a*(1-ee))/(m*s)*PI);dLng=(dLng*180)/(a/s*Math.cos(rad)*PI);return [lat+dLat,lng+dLng];}
+const TILES={en:'https://webrd0{s}.is.autonavi.com/appmaptile?lang=en&size=1&scale=1&style=8&x={x}&y={y}&z={z}',zh:'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',osm:'https://tile.openstreetmap.org/{z}/{x}/{y}.png'};
+const MAPLANG_KEY='mapa-idioma';
+const mapLang=()=>{const v=lsGet(MAPLANG_KEY);return TILES[v]?v:(isChina()?'en':'osm');};
+const TILE=TILES.en;
 function leafMap(){
   const box=$('#mapc'); const prev=LMAP&&{c:LMAP.getCenter(),z:LMAP.getZoom()};
   if(LMAP){LMAP.remove();LMAP=null;}
   const m=L.map(box,{zoomControl:false,attributionControl:true,minZoom:3,maxZoom:18}); LMAP=m; m.attributionControl.setPrefix(false);
-  L.tileLayer(TILE,{subdomains:'1234',maxZoom:18,maxNativeZoom:18,attribution:'© 高德地图 Amap'}).addTo(m);
-  const route=S.ciudades.map(c=>gcj(c.lat,c.lng));
+  const layers={'English':L.tileLayer(TILES.en,{subdomains:'1234',maxZoom:18,attribution:'© 高德地图 Amap'}),'中文 (para el taxi)':L.tileLayer(TILES.zh,{subdomains:'1234',maxZoom:18,attribution:'© 高德地图 Amap'}),'OpenStreetMap':L.tileLayer(TILES.osm,{maxZoom:19,attribution:'© OpenStreetMap'})};
+  const byKey={en:'English',zh:'中文 (para el taxi)',osm:'OpenStreetMap'};
+  if(!isChina()){delete layers['English'];delete layers['中文 (para el taxi)'];}
+  (layers[byKey[mapLang()]]||Object.values(layers)[0]).addTo(m);
+  if(Object.keys(layers).length>1)L.control.layers(layers,null,{position:'bottomleft',collapsed:false}).addTo(m);
+  m.on('baselayerchange',e=>{const k=Object.keys(byKey).find(k=>byKey[k]===e.name);if(k)lsSet(MAPLANG_KEY,k);});
+  const route=S.ciudades.filter(c=>c.lat!=null).map(c=>gcj(c.lat,c.lng));
   L.polyline(route,{color:getComputedStyle(document.documentElement).getPropertyValue('--seal').trim()||'#C23B22',weight:3,dashArray:'7 6',opacity:.75}).addTo(m);
   const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const col={lugar:css('--seal'),hotel:css('--jade'),estacion:css('--sky'),aeropuerto:css('--sky')};
   const items=mapItems(); const layer=L.layerGroup().addTo(m);
   items.forEach(i=>{const mk=L.circleMarker(gcj(i.lat,i.lng),{radius:i.hoy?10:8,color:'#fff',weight:2,fillColor:col[i.kind]||'#888',fillOpacity:i.dim?.3:1,opacity:i.dim?.4:1}).addTo(layer);
     mk.bindTooltip(i.nombre,{direction:'top',offset:[0,-8]});mk.on('click',()=>{showInfo(i.id);const el=$('#mapinfo');el&&el.scrollIntoView({behavior:'smooth',block:'nearest'});});});
-  S.ciudades.forEach((c,n)=>{L.marker(gcj(c.lat,c.lng),{icon:L.divIcon({className:'lcity',html:`<span>${n+1}</span>`,iconSize:[26,26]}),zIndexOffset:-100}).addTo(m).bindTooltip(c.nombre,{permanent:false}).on('click',()=>{ui.mapFocus=c.id;fitCityL(c.id);});});
+  S.ciudades.filter(c=>c.lat!=null).forEach((c,n)=>{L.marker(gcj(c.lat,c.lng),{icon:L.divIcon({className:'lcity',html:`<span>${n+1}</span>`,iconSize:[26,26]}),zIndexOffset:-100}).addTo(m).bindTooltip(c.nombre,{permanent:false}).on('click',()=>{ui.mapFocus=c.id;fitCityL(c.id);});});
   const fitCityL=cid=>{const [[a0,o0],[a1,o1]]=cityBounds(cid);m.fitBounds([gcj(a0,o0),gcj(a1,o1)],{padding:[24,24]});};
-  const fitAll=()=>m.fitBounds(route,{padding:[20,20]});
+  const fitAll=()=>route.length?m.fitBounds(route,{padding:[20,20]}):m.setView([20,0],2);
   window.__mapApi={fitCity:fitCityL,fitAll,zoom:f=>f>1?m.zoomIn():m.zoomOut()};
   if(ui.mapFocus)fitCityL(ui.mapFocus);else if(prev&&ui.keepView)m.setView(prev.c,prev.z);else fitAll();
   ui.keepView=true;
@@ -714,9 +829,9 @@ function locate(){if(!LMAP||!navigator.geolocation)return;navigator.geolocation.
 function lon2x(lon,z){return Math.floor((lon+180)/360*2**z);} function lat2y(lat,z){const r=lat*PI/180;return Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/PI)/2*2**z);}
 async function downloadTiles(){
   const msg=$('#tilesmsg'); const urls=new Set();
-  const add=(z,x,y)=>urls.add(TILE.replace('{s}',String(1+((x+y)%4))).replace('{x}',x).replace('{y}',y).replace('{z}',z));
+  const T0=TILES[mapLang()==='zh'?'zh':'en'];const add=(z,x,y)=>urls.add(T0.replace('{s}',String(1+((x+y)%4))).replace('{x}',x).replace('{y}',y).replace('{z}',z));
   S.ciudades.forEach(c=>{const [[a0,o0],[a1,o1]]=cityBounds(c.id);const g0=gcj(a0,o0),g1=gcj(a1,o1);for(let z=8;z<=13;z++){for(let x=lon2x(g0[1],z);x<=lon2x(g1[1],z);x++)for(let y=lat2y(g1[0],z);y<=lat2y(g0[0],z);y++)add(z,x,y);}});
-  [...S.lugares.filter(p=>p.lat!=null&&!p.descartado),...BASE.puntos].forEach(p=>{const g=gcj(p.lat,p.lng);for(const z of [14,15,16]){const cx=lon2x(g[1],z),cy=lat2y(g[0],z);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)add(z,cx+dx,cy+dy);}});
+  [...S.lugares.filter(p=>p.lat!=null&&!p.descartado),...PUNTOS()].forEach(p=>{const g=gcj(p.lat,p.lng);for(const z of [14,15,16]){const cx=lon2x(g[1],z),cy=lat2y(g[0],z);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)add(z,cx+dx,cy+dy);}});
   for(let z=4;z<=6;z++){for(let x=lon2x(100,z);x<=lon2x(123,z);x++)for(let y=lat2y(42,z);y<=lat2y(26,z);y++)add(z,x,y);}
   const list=[...urls]; let done=0,fail=0; msg.textContent=`0 de ${list.length}`;
   const cache=await caches.open('china2027-tiles');
@@ -835,7 +950,7 @@ function vPend(v){
   <div class="prog"><i style="width:${done/S.checklist.length*100}%"></i></div>
   ${Object.entries(groups).map(([cat,items])=>`<div class="card pad"><h3 style="font-size:14px;margin-bottom:4px">${h(CKCATS[cat]||cat)}</h3><div class="ckl">${items.map(c=>`<label class="ck ${c.hecho?'on':''}"><input type="checkbox" data-ck="${h(c.id)}" ${c.hecho?'checked':''}><span class="t"><span class="tx">${h(c.texto)}</span>${c.critico?'<span class="crit">Crítico</span>':''}${c.detalle?`<div class="small muted">${h(c.detalle)}</div>`:''}</span><button class="btn sm ghost" data-editck="${h(c.id)}" type="button">Editar</button></label>`).join('')}</div></div>`).join('')}
   <div class="row"><button class="btn" data-addck>+ Pendiente</button><button class="btn" data-copyck>Copiar checklist</button></div>
-  <div class="sec-title" style="margin-top:6px"><h2>Datos prácticos</h2></div>
+  ${S.meta.id===CHINA_ID?`<div class="sec-title" style="margin-top:6px"><h2>Datos prácticos</h2></div>
   <div class="card pad info"><dl>
    <dt>Pasaporte y visa</dt><dd>Verificar vigencia del pasaporte y régimen de entrada. La exención turística publicada para argentinos vence el 31/12/2026; para nuestro viaje aún no está confirmada una prórroga.</dd>
    <dt>Ingreso</dt><dd>Tarjeta electrónica de entrada para extranjeros, en la plataforma oficial de inmigración.</dd>
@@ -853,13 +968,13 @@ function vPend(v){
    <dt class="cn">微辣</dt><dd>Poco picante.</dd>
    <dt class="cn">不要辣</dt><dd>Sin picante.</dd>
    <dt class="cn">洗手间在哪里？</dt><dd>¿Dónde está el baño?</dd>
-  </dl></div>
+  </dl></div>`:''}
   <div class="sec-title" style="margin-top:6px"><h2>Ajustes</h2></div>
   <div class="card pad" style="display:flex;flex-direction:column;gap:10px">
    <div class="form" style="grid-template-columns:1fr auto;align-items:end"><div class="f"><label for="viaj">Viajeros (separados por coma)</label><input id="viaj" value="${h(S.meta.viajeros.join(', '))}"></div><button class="btn" id="viajsave">Guardar</button></div>
    <div class="small muted">${db?'Los cambios se guardan en tu cuenta de Claude y también en este equipo, así la app sigue mostrando lo último aunque no haya conexión.':'Los cambios se guardan en este equipo y funcionan sin conexión.'} Para pasar los datos entre la versión de Claude y la instalada en el teléfono, usá “Copiar respaldo” en una y “Restaurar respaldo” en la otra. Las fotos propias se guardan en cada equipo y no viajan en el respaldo: conservá siempre los originales en la app Fotos.</div>
    <div class="small muted">Para cargar reservas, clima o novedades de los lugares sin tipear, pedíselo a Claude en el proyecto: puede actualizar estos mismos datos y la app los muestra al abrirla.</div>
-   <div class="row"><button class="btn sm" data-backup>Copiar respaldo</button><button class="btn sm" data-restore>Restaurar respaldo</button></div>
+   <div class="row"><button class="btn sm" data-trips>Mis viajes</button><button class="btn sm" data-newtrip>+ Nuevo viaje</button><button class="btn sm" data-backup>Copiar respaldo</button><button class="btn sm" data-restore>Restaurar respaldo</button></div>
   </div>`;
   $('#viajsave').onclick=()=>{S.meta.viajeros=$('#viaj').value.split(',').map(s=>s.trim()).filter(Boolean);if(!S.meta.viajeros.length)S.meta.viajeros=['Sergio'];commit('meta');toast('Viajeros guardados');};
 }
@@ -974,7 +1089,7 @@ function restore(){$('#layer').innerHTML=`<div class="scrim"><div class="sheet">
 
 // ---------- eventos ----------
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-jump],[data-goday],[data-addact],[data-editact],[data-editday],[data-swapzjj],[data-mapcity],[data-mapcat],[data-mapall],[data-mz],[data-mylocation],[data-tilesdl],[data-pcity],[data-pfilt],[data-routeopen],[data-cup],[data-cdown],[data-editcity],[data-addcity],[data-tripdates],[data-applyroute],[data-addphotos],[data-photo],[data-openatt],[data-visit],[data-discard],[data-editplace],[data-addplace],[data-taxi],[data-bkf],[data-addbk],[data-editbk],[data-confirmbk],[data-adddoc],[data-editdoc],[data-addgasto],[data-editgasto],[data-addck],[data-editck],[data-copyck],[data-backup],[data-restore],#sync');
+  const t=e.target.closest('[data-jump],[data-goday],[data-addact],[data-editact],[data-editday],[data-swapzjj],[data-mapcity],[data-mapcat],[data-mapall],[data-mz],[data-mylocation],[data-tilesdl],[data-pcity],[data-pfilt],[data-routeopen],[data-cup],[data-cdown],[data-editcity],[data-addcity],[data-tripdates],[data-applyroute],[data-addphotos],[data-photo],[data-openatt],[data-trips],[data-opentrip],[data-newtrip],[data-importtrip],[data-closelayer],[data-visit],[data-discard],[data-editplace],[data-addplace],[data-taxi],[data-bkf],[data-addbk],[data-editbk],[data-confirmbk],[data-adddoc],[data-editdoc],[data-addgasto],[data-editgasto],[data-addck],[data-editck],[data-copyck],[data-backup],[data-restore],#sync');
   if(!t)return; const ds=t.dataset;
   if(ds.jump)return jumpTo(ds.jump);
   if(ds.goday){e.preventDefault();return jumpTo(ds.goday);}
@@ -995,6 +1110,11 @@ document.addEventListener('click',e=>{
   if('tripdates' in ds)return sheet('Fechas del viaje',[{k:'desde',l:'Salida',t:'date'},{k:'hasta',l:'Regreso',t:'date'},{k:'nombre',l:'Nombre del viaje',w:1}],{...S.meta},{onSave:o=>{S.meta.nombre=o.nombre||S.meta.nombre;return setTripDates(o.desde,o.hasta);}});
   if('applyroute' in ds){applyRoute();render();return toast('Cada día quedó con la ciudad de su fecha');}
   if('addphotos' in ds)return pickPhotos({fecha:ds.addphotos||(ds.photoplace?(S.actividades.find(a=>a.lugarId===ds.photoplace)||{}).fecha:null),lugarId:ds.photoplace||null});
+  if('trips' in ds)return tripsSheet();
+  if(ds.opentrip)return openTrip(ds.opentrip);
+  if('newtrip' in ds)return newTripSheet();
+  if('importtrip' in ds)return importTrip();
+  if('closelayer' in ds)return closeLayer();
   if(ds.photo)return viewPhoto(ds.photo);
   if(ds.openatt)return openAttach(null,ds.openatt);
   if(ds.pcity){ui.placeCity=ds.pcity;saveUi();return render();}
@@ -1014,7 +1134,7 @@ document.addEventListener('click',e=>{
   if(ds.editgasto)return editGasto(ds.editgasto);
   if('addck' in ds)return editCk(null);
   if(ds.editck){e.preventDefault();return editCk(ds.editck);}
-  if('copyck' in ds)return copy('Checklist China 2027\n'+S.checklist.map(c=>`[${c.hecho?'x':' '}] ${c.texto}${c.detalle?' — '+c.detalle:''}`).join('\n'),'Checklist copiado');
+  if('copyck' in ds)return copy('Checklist '+S.meta.nombre+'\n'+S.checklist.map(c=>`[${c.hecho?'x':' '}] ${c.texto}${c.detalle?' — '+c.detalle:''}`).join('\n'),'Checklist copiado');
   if('backup' in ds){const o={};DOCKEYS.forEach(k=>o[k]=S[k]);return copy(JSON.stringify(o),'Respaldo copiado');}
   if('restore' in ds)return restore();
   if(t.id==='sync')return toast(({ok:'Todo guardado en tu cuenta.',busy:'Guardando cambios…',off:'Sin conexión: los cambios quedan en este equipo y se suben al volver la conexión.',local:'Los cambios se guardan solo en este equipo.'})[syncState]);
