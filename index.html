@@ -332,18 +332,25 @@ const DOCKEYS=['meta','ciudades','dias','actividades','lugares','reservas','docu
 // ---------- estado ----------
 const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k)||'null');}catch(e){return null;}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){return false;}};
-const CHINA_ID='china-2027', TRIPS_KEY='viajes-v1', CUR_KEY='viaje-actual';
-let TRIPS=lsGet(TRIPS_KEY)||[{id:CHINA_ID,nombre:BASE.meta.nombre,desde:BASE.meta.desde,hasta:BASE.meta.hasta}];
-if(!TRIPS.some(t=>t.id===CHINA_ID))TRIPS.unshift({id:CHINA_ID,nombre:BASE.meta.nombre,desde:BASE.meta.desde,hasta:BASE.meta.hasta});
-let CUR=lsGet(CUR_KEY)||CHINA_ID; if(!TRIPS.some(t=>t.id===CUR))CUR=CHINA_ID;
+const SIN_CHINA=/*__SINCHINA__*/false, NS=SIN_CHINA?'nv-'+(location.pathname.split('/').filter(x=>x&&!/\.html$/.test(x)).pop()||'')+'-':'';
+const CHINA_ID='china-2027', TRIPS_KEY=NS+'viajes-v1', CUR_KEY=NS+'viaje-actual';
+const WELCOME={id:'_inicio',nombre:'Mis viajes',desde:new Date().toISOString().slice(0,10),hasta:new Date().toISOString().slice(0,10)};
+let TRIPS=lsGet(TRIPS_KEY)||(SIN_CHINA?[]:[{id:CHINA_ID,nombre:BASE.meta.nombre,desde:BASE.meta.desde,hasta:BASE.meta.hasta}]);
+if(SIN_CHINA)TRIPS=TRIPS.filter(t=>t.id!==CHINA_ID);
+const SEED=/*__SEED__*/null;
+if(SIN_CHINA&&SEED&&SEED.meta&&!lsGet(TRIPS_KEY)){const o=SEED;const id=(o.meta.id&&o.meta.id!==CHINA_ID)?o.meta.id:'viaje-'+Date.now().toString(36);o.meta.id=id;const st={};DOCKEYS.forEach(k=>st[k]=o[k]??(k==='meta'?{}:[]));
+  if(lsSet(NS+'viaje-'+id,{S:st,pending:DOCKEYS,t:Date.now()})){TRIPS=[{id,nombre:o.meta.nombre,desde:o.meta.desde,hasta:o.meta.hasta,pais:o.meta.pais||''}];lsSet(TRIPS_KEY,TRIPS);lsSet(CUR_KEY,id);}}
+if(!SIN_CHINA&&!TRIPS.some(t=>t.id===CHINA_ID))TRIPS.unshift({id:CHINA_ID,nombre:BASE.meta.nombre,desde:BASE.meta.desde,hasta:BASE.meta.hasta});
+const SIN_VIAJES=SIN_CHINA&&!TRIPS.length;
+let CUR=lsGet(CUR_KEY)||(SIN_CHINA?(TRIPS[0]||{}).id:CHINA_ID); if(!TRIPS.some(t=>t.id===CUR))CUR=SIN_CHINA?(TRIPS[0]||WELCOME).id:CHINA_ID;
 const IS_BASE=CUR===CHINA_ID;
-const lsKeyFor=id=>id===CHINA_ID?'china2027-v1':'viaje-'+id;
+const lsKeyFor=id=>id===CHINA_ID?'china2027-v1':NS+'viaje-'+id;
 const colFor=id=>id===CHINA_ID?'viaje':'viaje_'+id;
 const LS=lsKeyFor(CUR), COL=colFor(CUR);
 function daysBetween(desde,hasta){const out=[];for(let f=desde,i=1;f<=hasta&&i<=120;f=addDays(f,1),i++)out.push({fecha:f,n:i,ciudad:'',titulo:'',notas:'',estado:'propuesto'});return out;}
-function emptyTrip(t){return {meta:{id:t.id,nombre:t.nombre,desde:t.desde,hasta:t.hasta,destino:t.destino||'',pais:t.pais||'',moneda:t.moneda||'',viajeros:t.viajeros||['Sergio'],tc_cny_por_usd:null,sello:t.sello||''},
+function emptyTrip(t){return {meta:{id:t.id,nombre:t.nombre,desde:t.desde,hasta:t.hasta,destino:t.destino||'',pais:t.pais||'',moneda:t.moneda||'',viajeros:t.viajeros||(SIN_CHINA?[]:['Sergio']),tc_cny_por_usd:null,sello:t.sello||''},
   ciudades:[],dias:daysBetween(t.desde,t.hasta),actividades:[],lugares:[],reservas:[],documentos:[{id:'d-pasaporte',tipo:'Pasaporte',titular:'',vencimiento:'',notas:'Verificar vigencia.',adjuntos:[]}],checklist:[],gastos:[],fotos:[]};}
-let S={}; {const e=IS_BASE?BASE:emptyTrip(TRIPS.find(t=>t.id===CUR)); DOCKEYS.forEach(k=>S[k]=clone(e[k]??[]));}
+let S={}; {const e=IS_BASE?BASE:emptyTrip(TRIPS.find(t=>t.id===CUR)||WELCOME); DOCKEYS.forEach(k=>S[k]=clone(e[k]??[]));}
 const PUNTOS=()=>S.meta.id===CHINA_ID?BASE.puntos:[];
 const isChina=()=>S.meta.id===CHINA_ID||S.meta.pais==='CN';
 let pending=new Set();
@@ -556,9 +563,9 @@ function editPhoto(id){const f=S.fotos.find(x=>x.id===id);
 function tripsSheet(){
   const rows=TRIPS.map(t=>`<div class="trow"><div style="flex:1;min-width:0"><b>${h(t.nombre)}</b>${t.id===CUR?' <span class="pill st-confirmado">Abierto</span>':''}<div class="small muted">${t.desde?fd(t.desde)+' – '+fd(t.hasta):''}</div></div>${t.id===CUR?'':`<button class="btn sm" data-opentrip="${h(t.id)}">Abrir</button>`}</div>`).join('');
   $('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Mis viajes</h3><div>${rows}</div>
-   <div class="acts"><div class="row"><button class="btn" data-importtrip>Importar viaje</button>${CUR!==CHINA_ID?'<button class="btn danger" id="tdel">Borrar este viaje</button>':''}</div><div class="row"><button class="btn" data-closelayer>Cerrar</button><button class="btn seal" data-newtrip>+ Nuevo viaje</button></div></div></div></div>`;
+   <div class="acts"><div class="row"><button class="btn" data-importtrip>Importar viaje</button>${CUR!==CHINA_ID&&!SIN_VIAJES?'<button class="btn danger" id="tdel">Borrar este viaje</button>':''}</div><div class="row"><button class="btn" data-closelayer>Cerrar</button><button class="btn seal" data-newtrip>+ Nuevo viaje</button></div></div></div></div>`;
   $('.scrim').addEventListener('click',e=>{if(e.target.classList.contains('scrim'))closeLayer();});
-  const del=$('#tdel');if(del)del.onclick=()=>{if(!del.dataset.c){del.dataset.c=1;del.textContent='Tocá de nuevo para borrar';return;}TRIPS=TRIPS.filter(t=>t.id!==CUR);saveTripIndex();try{localStorage.removeItem(LS);}catch(e){}openTrip(CHINA_ID);};
+  const del=$('#tdel');if(del)del.onclick=()=>{if(!del.dataset.c){del.dataset.c=1;del.textContent='Tocá de nuevo para borrar';return;}TRIPS=TRIPS.filter(t=>t.id!==CUR);saveTripIndex();try{localStorage.removeItem(LS);}catch(e){}openTrip(SIN_CHINA?((TRIPS[0]||WELCOME).id):CHINA_ID);};
 }
 function closeLayer(){$('#layer').innerHTML='';if(ui.needRender)render();}
 function openTrip(id){lsSet(CUR_KEY,id);location.hash='itinerario';location.reload();}
@@ -668,8 +675,12 @@ function suggestSheet(){
     try{applyGen(await sample.json(genPrompt(m,conv),{modelTier:'complex',cache:false}));}
     catch(e){b.disabled=false;b.textContent='Armar el recorrido con lo charlado';$('#sgmsg').textContent=err(e);}};
 }
+function welcomeSheet(){
+  $('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Bienvenido a Mis viajes</h3>
+   <p class="small muted">Planificá tu viaje día por día: recorrido, mapa, lugares, reservas, gastos y pendientes. Funciona sin conexión y todo queda guardado en este teléfono.</p>
+   <div class="acts"><button class="btn" data-importtrip>Importar un viaje</button><button class="btn seal" data-newtrip>+ Crear mi primer viaje</button></div></div></div>`;}
 function importTrip(){$('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Importar viaje</h3><p class="small muted">Pegá el respaldo de un viaje (lo copiás con “Copiar respaldo” en Pendientes → Ajustes, en la app de Claude o en otro teléfono). Se agrega como un viaje nuevo.</p><div class="form" style="grid-template-columns:1fr"><div class="f"><textarea id="imp" style="min-height:160px"></textarea></div></div><div class="acts"><span class="small" id="impmsg"></span><div class="row"><button class="btn" data-closelayer>Cancelar</button><button class="btn primary" id="impok">Importar</button></div></div></div></div>`;
-  $('#impok').onclick=()=>{try{const o=JSON.parse($('#imp').value);if(!o||!o.meta||!o.dias)throw 0;const id=(o.meta.id&&!TRIPS.some(t=>t.id===o.meta.id))?o.meta.id:slug(o.meta.nombre)+'-'+Date.now().toString(36).slice(-4);o.meta.id=id;const st={};DOCKEYS.forEach(k=>st[k]=o[k]??(k==='meta'?{}:[]));
+  $('#impok').onclick=()=>{try{const o=JSON.parse($('#imp').value);if(!o||!o.meta||!o.dias)throw 0;const id=(o.meta.id&&!TRIPS.some(t=>t.id===o.meta.id)&&!(SIN_CHINA&&o.meta.id===CHINA_ID))?o.meta.id:slug(o.meta.nombre)+'-'+Date.now().toString(36).slice(-4);o.meta.id=id;const st={};DOCKEYS.forEach(k=>st[k]=o[k]??(k==='meta'?{}:[]));
     if(!lsSet(lsKeyFor(id),{S:st,pending:DOCKEYS,t:Date.now()})){$('#impmsg').textContent='No hay espacio en este equipo.';return;}
     TRIPS=TRIPS.filter(t=>t.id!==id);TRIPS.push({id,nombre:o.meta.nombre,desde:o.meta.desde,hasta:o.meta.hasta,pais:o.meta.pais||''});saveTripIndex().then(()=>openTrip(id));}catch(e){$('#impmsg').textContent='El texto no es un respaldo de viaje válido.';}};}
 
@@ -1030,7 +1041,7 @@ function vPend(v){
    <div class="small muted">${db?'Los cambios se guardan en tu cuenta de Claude y también en este equipo, así la app sigue mostrando lo último aunque no haya conexión.':'Los cambios se guardan en este equipo y funcionan sin conexión.'} Para pasar los datos entre la versión de Claude y la instalada en el teléfono, usá “Copiar respaldo” en una y “Restaurar respaldo” en la otra. Las fotos propias se guardan en cada equipo y no viajan en el respaldo: conservá siempre los originales en la app Fotos.</div>
    <div class="small muted">Para cargar reservas, clima o novedades de los lugares sin tipear, pedíselo a Claude en el proyecto: puede actualizar estos mismos datos y la app los muestra al abrirla.</div>
    <div class="row"><button class="btn sm" data-trips>Mis viajes</button><button class="btn sm" data-newtrip>+ Nuevo viaje</button><button class="btn sm" data-backup>Copiar respaldo</button><button class="btn sm" data-restore>Restaurar respaldo</button></div>
-   <div class="small muted">Versión de la app: 26 nov, 09:41 p. m.</div>
+   <div class="small muted">Versión de la app: 26 nov, 10:10 p. m.</div>
   </div>`;
   $('#viajsave').onclick=()=>{S.meta.viajeros=$('#viaj').value.split(',').map(s=>s.trim()).filter(Boolean);if(!S.meta.viajeros.length)S.meta.viajeros=['Sergio'];commit('meta');toast('Viajeros guardados');};
 }
@@ -1197,6 +1208,7 @@ document.addEventListener('click',e=>{
   if(t.id==='sync')return toast(({ok:'Todo guardado en tu cuenta.',busy:'Guardando cambios…',off:'Sin conexión: los cambios quedan en este equipo y se suben al volver la conexión.',local:'Los cambios se guardan solo en este equipo.'})[syncState]);
 });
 document.addEventListener('change',e=>{const c=e.target.closest('[data-ck]');if(!c)return;const it=S.checklist.find(x=>x.id===c.dataset.ck);it.hecho=c.checked;commit('checklist');render();});
+if(SIN_VIAJES)setTimeout(welcomeSheet,300);
 if(lsGet('abrir-sugerir')){try{localStorage.removeItem('abrir-sugerir');}catch(e){}setTimeout(()=>{if(S.meta.id!==CHINA_ID)suggestSheet();},500);}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#layer').innerHTML){$('#layer').innerHTML='';if(ui.needRender)render();}if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-mapcity]')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
 
