@@ -363,7 +363,7 @@ function saveUi(){try{localStorage.setItem(LS+'-ui',JSON.stringify({placeCity:ui
 // ---------- sincronización ----------
 let db=null, syncState='local', writing=false, timer=null, reached=false;
 function setSync(st,txt){syncState=st;const b=$('#sync');b.className='sync '+({ok:'ok',busy:'busy',off:'off',local:''}[st]||'');b.lastChild.textContent=txt;}
-function commit(...keys){keys.forEach(k=>pending.add(k));saveLocal();if(keys.includes('meta'))touchTrip();if(db){setSync('busy','Guardando');clearTimeout(timer);timer=setTimeout(flush,700);}else setSync('local','En este equipo');}
+function commit(...keys){keys.forEach(k=>pending.add(k));saveLocal();ghSoon();if(keys.includes('meta'))touchTrip();if(db){setSync('busy','Guardando');clearTimeout(timer);timer=setTimeout(flush,700);}else setSync('local','En este equipo');}
 async function flush(){
   if(!db||writing)return; writing=true;
   try{
@@ -397,6 +397,73 @@ async function flush(){
     if(TRIPS.some(t=>!items.some(x=>x.id===t.id)))saveTripIndex();},()=>{});
   if(pending.size)flush();
 })();
+// ---------- SINCRONIZACIÓN ENTRE EQUIPOS (gist secreto de GitHub) ----------
+const GH_KEY=NS+'sync-gh', GH_DESC='Mis viajes: sincronización'+(NS?' '+NS.slice(0,-1):'')+' (no borrar)';
+const GH=()=>lsGet(GH_KEY);
+let ghBusy=false,ghTimer=null,ghAgain=false;
+const ghFile=id=>'viaje-'+id+'.json';
+const b64e=u=>{let s='';const a=new Uint8Array(u);for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode.apply(null,a.subarray(i,i+8192));return btoa(s);};
+const b64d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function ghDerive(pass,salt){const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveBits']);
+  return b64e(await crypto.subtle.deriveBits({name:'PBKDF2',salt:b64d(salt),iterations:210000,hash:'SHA-256'},base,256));}
+let ghKeyC=null;async function ghKey(){const c=GH();if(!ghKeyC||ghKeyC.raw!==c.key)ghKeyC={raw:c.key,k:await crypto.subtle.importKey('raw',b64d(c.key),'AES-GCM',false,['encrypt','decrypt'])};return ghKeyC.k;}
+async function ghEnc(obj,rawKey){const k=rawKey?await crypto.subtle.importKey('raw',b64d(rawKey),'AES-GCM',false,['encrypt']):await ghKey();const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,new TextEncoder().encode(JSON.stringify(obj)));const out=new Uint8Array(12+ct.byteLength);out.set(iv);out.set(new Uint8Array(ct),12);return b64e(out);}
+async function ghDec(str,rawKey){const k=rawKey?await crypto.subtle.importKey('raw',b64d(rawKey),'AES-GCM',false,['decrypt']):await ghKey();const a=b64d(str);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(0,12)},k,a.slice(12))));}
+async function ghIndex(c){return JSON.stringify({t:Date.now(),salt:c.salt,check:c.check,tripsEnc:await ghEnc(TRIPS)});}
+async function ghApi(path,opt={},token){const c=GH();const r=await fetch('https://api.github.com'+path,{method:opt.method||'GET',cache:'no-store',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+(token||c.token),...(opt.body?{'Content-Type':'application/json'}:{})},body:opt.body?JSON.stringify(opt.body):undefined});
+  if(!r.ok)throw {status:r.status};return r.status===204?null:r.json();}
+function ghStatus(st,txt){if(!db&&GH())setSync(st,txt);}
+function ghSoon(ms=2500){if(!GH()||db)return;clearTimeout(ghTimer);ghTimer=setTimeout(ghSync,ms);}
+async function ghSync(first){const c=GH();if(!c||db)return;if(ghBusy){ghAgain=true;return;}ghBusy=true;ghStatus('busy','Sincronizando');
+  try{const g=await ghApi('/gists/'+c.gist);c.synced=c.synced||{};let reload=false,idxCh=false;
+    const read=async f=>{if(!f)return null;let txt=f.content;if(f.truncated){const r=await fetch(f.raw_url,{cache:'no-store'});txt=await r.text();}try{return JSON.parse(txt);}catch(e){return null;}};
+    const idx=await read(g.files['indice.json']);if(idx&&idx.tripsEnc)idx.trips=await ghDec(idx.tripsEnc);
+    if(idx&&Array.isArray(idx.trips))idx.trips.forEach(t=>{if(SIN_CHINA&&t.id===CHINA_ID)return;if(!TRIPS.some(x=>x.id===t.id)){TRIPS.push(t);idxCh=true;}});
+    for(const [name,f] of Object.entries(g.files)){const m=/^viaje-(.+)\.json$/.exec(name);if(!m)continue;const id=m[1];if(SIN_CHINA&&id===CHINA_ID)continue;
+      const rt=+((f.content||'').match(/^\{"t":(\d+)/)||[])[1]||0;const seen=c.synced[id]||0;if(rt<=seen)continue;
+      const local=lsGet(lsKeyFor(id));const lt=local?local.t||0:0;
+      if(!first&&lt>seen&&lt>rt)continue; // cambios locales más nuevos: se suben abajo (al conectar un equipo, manda la nube)
+      const r=await read(f);if(r&&r.enc){try{r.S=await ghDec(r.enc);}catch(e){continue;}}if(!r||!r.S)continue;
+      try{localStorage.setItem(lsKeyFor(id),JSON.stringify({S:r.S,pending:[],t:r.t}));}catch(e){continue;}
+      c.synced[id]=r.t;if(!TRIPS.some(x=>x.id===id)){TRIPS.push({id,nombre:r.S.meta.nombre,desde:r.S.meta.desde,hasta:r.S.meta.hasta,pais:r.S.meta.pais||''});idxCh=true;}
+      if(id===CUR){DOCKEYS.forEach(k=>{if(r.S[k]!=null)S[k]=r.S[k];});pending.clear();reload=true;}}
+    // subir lo que cambió en este equipo
+    const files={};
+    for(const t of TRIPS){const loc=lsGet(lsKeyFor(t.id));if(!loc||!loc.S)continue;const lt=loc.t||0;if(lt>(c.synced[t.id]||0)){files[ghFile(t.id)]={content:JSON.stringify({t:lt,enc:await ghEnc(loc.S)})};c.synced[t.id]=lt;}}
+    const remoteIds=idx&&Array.isArray(idx.trips)?idx.trips.map(t=>t.id).sort().join():'';
+    if(Object.keys(files).length||remoteIds!==TRIPS.map(t=>t.id).sort().join())files['indice.json']={content:await ghIndex(c)};
+    if(Object.keys(files).length)await ghApi('/gists/'+c.gist,{method:'PATCH',body:{files}});
+    c.last=Date.now();lsSet(GH_KEY,c);if(idxCh)lsSet(TRIPS_KEY,TRIPS);
+    if(reload){syncCities();render();toast('Se actualizó con los cambios de tu otro equipo.');}
+    ghStatus('ok','Sincronizado');}
+  catch(e){ghStatus('off',e&&e.status===401?'Clave vencida':'Sin conexión');}
+  finally{ghBusy=false;if(ghAgain){ghAgain=false;ghSoon(500);}}}
+async function ghConnect(token,pass){
+  const me=await ghApi('/user',{},token);
+  let gist=null;for(let pg=1;pg<=5&&!gist;pg++){const l=await ghApi('/gists?per_page=100&page='+pg,{},token);gist=(l.find(x=>x.description===GH_DESC)||{}).id;if(l.length<100)break;}
+  let salt,check,key;
+  if(gist){const g=await ghApi('/gists/'+gist,{},token);let idx=null;try{idx=JSON.parse(g.files['indice.json'].content);}catch(e){}
+    if(!idx||!idx.salt)throw {code:'formato'};salt=idx.salt;check=idx.check;key=await ghDerive(pass,salt);
+    try{if((await ghDec(check,key))!=='ok')throw 0;}catch(e){throw {code:'clave'};}}
+  else{salt=b64e(crypto.getRandomValues(new Uint8Array(16)));key=await ghDerive(pass,salt);check=await ghEnc('ok',key);
+    const g=await ghApi('/gists',{method:'POST',body:{description:GH_DESC,public:false,files:{'indice.json':{content:JSON.stringify({t:Date.now(),salt,check})}}}},token);gist=g.id;}
+  lsSet(GH_KEY,{token,gist,user:me.login,salt,check,key,synced:{}});await ghSync(true);}
+async function ghDeleteTrip(id){const c=GH();if(!c||db)return;try{await ghApi('/gists/'+c.gist,{method:'PATCH',body:{files:{[ghFile(id)]:null,'indice.json':{content:await ghIndex(c)}}}});}catch(e){}}
+function syncCardHtml(){if(db||(window.claude&&window.claude.use&&!GH()))return '';const c=GH();
+  return `<div class="card pad" style="display:flex;flex-direction:column;gap:10px"><h3 style="font-size:16px">Sincronizar entre equipos</h3>
+   ${c?`<div class="small">Conectado con la cuenta de GitHub <b>${h(c.user||'')}</b>. Los datos se suben cifrados con tu contraseña. Los cambios se suben solos y se bajan al abrir la app.${c.last?` Última sincronización: ${new Date(c.last).toLocaleString('es-AR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}.`:''}</div>
+     <div class="row"><button class="btn sm" id="ghnow">Sincronizar ahora</button><button class="btn sm ghost" id="ghoff">Desconectar este equipo</button></div>`
+   :`<div class="small muted">Para ver los mismos viajes en el teléfono y en la compu. Se guardan en un espacio privado de tu cuenta de GitHub. Si no hay conexión, la app sigue andando y sincroniza cuando vuelve.</div>
+     <div class="small">1. <a href="https://github.com/settings/tokens/new?scopes=gist&description=Mis%20viajes" target="_blank" rel="noopener">Creá una clave en GitHub</a>: dejá marcado solo "gist", elegí "No expiration" y tocá "Generate token". 2. Copiá la clave y pegala acá. Usá la misma clave en cada equipo.</div>
+     <div class="small">3. Elegí una contraseña para cifrar tus datos (la primera vez) y usá la misma en tus otros equipos. Si la olvidás, no se pueden recuperar los datos de la nube.</div>
+     <div class="form"><div class="f"><label for="ghtok">Clave de GitHub</label><input id="ghtok" type="password" autocomplete="off" placeholder="ghp_…"></div><div class="f"><label for="ghpass">Tu contraseña</label><input id="ghpass" type="password" autocomplete="new-password"></div></div>
+     <div class="row"><button class="btn seal" id="ghgo">Conectar</button><span class="small" id="ghmsg"></span></div>`}</div>`;}
+function wireSyncCard(){const go=$('#ghgo');if(go)go.onclick=async()=>{const t=$('#ghtok').value.trim(),pw=$('#ghpass').value;if(!t)return;if(pw.length<6){$('#ghmsg').textContent='La contraseña tiene que tener al menos 6 caracteres.';return;}go.disabled=true;go.textContent='Conectando…';
+    try{await ghConnect(t,pw);toast('Listo: este equipo se sincroniza.');render();}catch(e){go.disabled=false;go.textContent='Conectar';$('#ghmsg').textContent=e&&e.code==='clave'?'La contraseña no coincide con la que usaste en tu otro equipo.':e&&e.code==='formato'?'Los datos de la nube no tienen el formato esperado.':e&&e.status===401?'La clave no es válida.':e&&e.status===403||e&&e.status===404?'La clave no tiene permiso de "gist".':'No se pudo conectar. Revisá la conexión.';}};
+  const now=$('#ghnow');if(now)now.onclick=()=>ghSync().then(render);
+  const off=$('#ghoff');if(off)off.onclick=()=>{if(!off.dataset.c){off.dataset.c=1;off.textContent='Tocá de nuevo para desconectar';return;}try{localStorage.removeItem(GH_KEY);}catch(e){}setSync('local','En este equipo');render();};}
 async function saveTripIndex(){lsSet(TRIPS_KEY,TRIPS);if(db){try{await db.doc('indice/viajes').set({items:TRIPS});}catch(e){}}}
 function touchTrip(){const t=TRIPS.find(x=>x.id===CUR);if(t&&(t.nombre!==S.meta.nombre||t.desde!==S.meta.desde||t.hasta!==S.meta.hasta)){Object.assign(t,{nombre:S.meta.nombre,desde:S.meta.desde,hasta:S.meta.hasta});saveTripIndex();}}
 let rq=false; function scheduleRender(){if(rq)return;rq=true;requestAnimationFrame(()=>{rq=false;if(!ui.dragging&&!$('#layer .scrim'))render();else ui.needRender=true;});}
@@ -565,7 +632,7 @@ function tripsSheet(){
   $('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Mis viajes</h3><div>${rows}</div>
    <div class="acts"><div class="row"><button class="btn" data-importtrip>Importar viaje</button>${CUR!==CHINA_ID&&!SIN_VIAJES?'<button class="btn danger" id="tdel">Borrar este viaje</button>':''}</div><div class="row"><button class="btn" data-closelayer>Cerrar</button><button class="btn seal" data-newtrip>+ Nuevo viaje</button></div></div></div></div>`;
   $('.scrim').addEventListener('click',e=>{if(e.target.classList.contains('scrim'))closeLayer();});
-  const del=$('#tdel');if(del)del.onclick=()=>{if(!del.dataset.c){del.dataset.c=1;del.textContent='Tocá de nuevo para borrar';return;}TRIPS=TRIPS.filter(t=>t.id!==CUR);saveTripIndex();try{localStorage.removeItem(LS);}catch(e){}openTrip(SIN_CHINA?((TRIPS[0]||WELCOME).id):CHINA_ID);};
+  const del=$('#tdel');if(del)del.onclick=()=>{if(!del.dataset.c){del.dataset.c=1;del.textContent='Tocá de nuevo para borrar';return;}const delId=CUR;TRIPS=TRIPS.filter(t=>t.id!==CUR);saveTripIndex();ghDeleteTrip(delId);try{localStorage.removeItem(LS);}catch(e){}openTrip(SIN_CHINA?((TRIPS[0]||WELCOME).id):CHINA_ID);};
 }
 function closeLayer(){$('#layer').innerHTML='';if(ui.needRender)render();}
 function openTrip(id){lsSet(CUR_KEY,id);location.hash='itinerario';location.reload();}
@@ -1041,8 +1108,9 @@ function vPend(v){
    <div class="small muted">${db?'Los cambios se guardan en tu cuenta de Claude y también en este equipo, así la app sigue mostrando lo último aunque no haya conexión.':'Los cambios se guardan en este equipo y funcionan sin conexión.'} Para pasar los datos entre la versión de Claude y la instalada en el teléfono, usá “Copiar respaldo” en una y “Restaurar respaldo” en la otra. Las fotos propias se guardan en cada equipo y no viajan en el respaldo: conservá siempre los originales en la app Fotos.</div>
    <div class="small muted">Para cargar reservas, clima o novedades de los lugares sin tipear, pedíselo a Claude en el proyecto: puede actualizar estos mismos datos y la app los muestra al abrirla.</div>
    <div class="row"><button class="btn sm" data-trips>Mis viajes</button><button class="btn sm" data-newtrip>+ Nuevo viaje</button><button class="btn sm" data-backup>Copiar respaldo</button><button class="btn sm" data-restore>Restaurar respaldo</button></div>
-   <div class="small muted">Versión de la app: 26 nov, 10:44 p. m.</div>
-  </div>`;
+   <div class="small muted">Versión de la app: 26 nov, 11:05 p. m.</div>
+  </div>${syncCardHtml()}`;
+  wireSyncCard();
   $('#viajsave').onclick=()=>{S.meta.viajeros=$('#viaj').value.split(',').map(s=>s.trim()).filter(Boolean);if(!S.meta.viajeros.length)S.meta.viajeros=['Sergio'];commit('meta');toast('Viajeros guardados');};
 }
 
@@ -1286,10 +1354,14 @@ document.addEventListener('click',e=>{
   if('copyck' in ds)return copy('Checklist '+S.meta.nombre+'\n'+S.checklist.map(c=>`[${c.hecho?'x':' '}] ${c.texto}${c.detalle?' — '+c.detalle:''}`).join('\n'),'Checklist copiado');
   if('backup' in ds){const o={};DOCKEYS.forEach(k=>o[k]=S[k]);return copy(JSON.stringify(o),'Respaldo copiado');}
   if('restore' in ds)return restore();
+  if(t.id==='sync'&&GH()&&!db){ghSync();return toast('Sincronizando con tu otro equipo…');}
   if(t.id==='sync')return toast(({ok:'Todo guardado en tu cuenta.',busy:'Guardando cambios…',off:'Sin conexión: los cambios quedan en este equipo y se suben al volver la conexión.',local:'Los cambios se guardan solo en este equipo.'})[syncState]);
 });
 document.addEventListener('change',e=>{const c=e.target.closest('[data-ck]');if(!c)return;const it=S.checklist.find(x=>x.id===c.dataset.ck);it.hecho=c.checked;commit('checklist');render();});
-if(SIN_VIAJES)setTimeout(welcomeSheet,300);
+if(SIN_VIAJES&&!GH())setTimeout(welcomeSheet,300);
+setTimeout(()=>{if(GH()&&!db){ghStatus('busy','Sincronizando');ghSync();}},900);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')ghSoon(300);});
+setInterval(()=>{if(document.visibilityState==='visible')ghSoon(0);},120000);
 if(lsGet('abrir-sugerir')){try{localStorage.removeItem('abrir-sugerir');}catch(e){}setTimeout(()=>{if(S.meta.id!==CHINA_ID)suggestSheet();},500);}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#layer').innerHTML){$('#layer').innerHTML='';if(ui.needRender)render();}if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-mapcity]')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
 
