@@ -1041,7 +1041,7 @@ function vPend(v){
    <div class="small muted">${db?'Los cambios se guardan en tu cuenta de Claude y también en este equipo, así la app sigue mostrando lo último aunque no haya conexión.':'Los cambios se guardan en este equipo y funcionan sin conexión.'} Para pasar los datos entre la versión de Claude y la instalada en el teléfono, usá “Copiar respaldo” en una y “Restaurar respaldo” en la otra. Las fotos propias se guardan en cada equipo y no viajan en el respaldo: conservá siempre los originales en la app Fotos.</div>
    <div class="small muted">Para cargar reservas, clima o novedades de los lugares sin tipear, pedíselo a Claude en el proyecto: puede actualizar estos mismos datos y la app los muestra al abrirla.</div>
    <div class="row"><button class="btn sm" data-trips>Mis viajes</button><button class="btn sm" data-newtrip>+ Nuevo viaje</button><button class="btn sm" data-backup>Copiar respaldo</button><button class="btn sm" data-restore>Restaurar respaldo</button></div>
-   <div class="small muted">Versión de la app: 26 nov, 10:27 p. m.</div>
+   <div class="small muted">Versión de la app: 26 nov, 10:44 p. m.</div>
   </div>`;
   $('#viajsave').onclick=()=>{S.meta.viajeros=$('#viaj').value.split(',').map(s=>s.trim()).filter(Boolean);if(!S.meta.viajeros.length)S.meta.viajeros=['Sergio'];commit('meta');toast('Viajeros guardados');};
 }
@@ -1140,6 +1140,16 @@ function reviewDrafts(list){
     const d=list[i];const ex=S.reservas.find(b=>b.tipo===d.tipo&&b.fecha===d.fecha&&!b.localizador&&(d.tipo!=='hotel'||!b.hotel));
     editBk(ex?ex.id:null,d,()=>step(i+1));};
   step(0);}
+let pdfjsP=null;
+function loadPdfjs(){if(window.pdfjsLib)return Promise.resolve(window.pdfjsLib);
+  if(!pdfjsP)pdfjsP=new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='pdfjs/pdf.min.js';sc.onload=()=>{try{window.pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('pdfjs/pdf.worker.min.js',location.href).href;res(window.pdfjsLib);}catch(e){rej(e);}};sc.onerror=()=>{pdfjsP=null;rej(new Error('pdfjs'));};document.head.appendChild(sc);});
+  return pdfjsP;}
+// Devuelve el texto del PDF y, si se pide, imágenes de las primeras páginas
+async function readPdf(file,{images=0}={}){const lib=await loadPdfjs();const doc=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+  let text='';const imgs=[];const n=Math.min(doc.numPages,8);
+  for(let i=1;i<=n;i++){const pg=await doc.getPage(i);const tc=await pg.getTextContent();text+=tc.items.map(x=>x.str+(x.hasEOL?'\n':' ')).join('')+'\n\n';
+    if(i<=images){const vp=pg.getViewport({scale:1.6});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;imgs.push(await new Promise(r=>c.toBlob(r,'image/jpeg',.82)));}}
+  return {text:text.replace(/[ \t]+\n/g,'\n').trim(),imgs:imgs.filter(Boolean)};}
 function readBkSheet(){
   let sample=null,canImg=false;
   $('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Cargar reserva desde archivo</h3>
@@ -1163,14 +1173,20 @@ function readBkSheet(){
     list[0].__files=files();$('#layer').innerHTML='';reviewDrafts(list);};
   (async()=>{try{sample=await (window.claude&&window.claude.use?window.claude.use('sample'):null);}catch(e){}
     if(!sample)return;try{canImg=!!(await sample.limits()).images;}catch(e){}
-    $('#rb_ai').hidden=false;$('#rb_offt').textContent='Si el archivo es un PDF';})();
-  $('#rb_copy').onclick=()=>{const t=$('#rb_t').value.trim();copy(BK_PROMPT+(t?'\n\nTexto de la reserva:\n'+t:''),'Pedido copiado. Pegalo en Claude junto con el archivo.');};
+    $('#rb_ai').hidden=false;$('#rb_offt').textContent='Otra opción: con la app de Claude';})();
+  $('#rb_copy').onclick=async()=>{const t=$('#rb_t').value.trim();let extra='';
+    for(const f of files().filter(f=>!/^image\//.test(f.type))){try{const r=await readPdf(f);if(r.text)extra+=`\n\nTexto del PDF "${f.name}":\n`+r.text.slice(0,20000);}catch(e){}}
+    copy(BK_PROMPT+(t?'\n\nTexto de la reserva:\n'+t:'')+extra,extra?'Pedido copiado con el texto del PDF. Pegalo en Claude.':'Pedido copiado. Pegalo en Claude junto con el archivo.');};
   $('#rb_use').onclick=()=>{try{go(parseGen($('#rb_r').value));}catch(e){$('#rb_msg').textContent='No encontré los datos en lo que pegaste. Copiá la respuesta completa de Claude.';}};
   $('#rb_go').onclick=async()=>{const t=$('#rb_t').value.trim();const imgs=files().filter(f=>/^image\//.test(f.type));const pdfs=files().filter(f=>!/^image\//.test(f.type));
-    if(!t&&!imgs.length){$('#rb_aimsg').textContent=pdfs.length?'Los PDF no los puedo leer acá: mandá una captura, pegá el texto o usá la app de Claude (abajo).':'Elegí una captura o pegá el texto.';return;}
+    if(!t&&!imgs.length&&!pdfs.length){$('#rb_aimsg').textContent='Elegí un archivo o pegá el texto.';return;}
     if(imgs.length&&!canImg){$('#rb_aimsg').textContent='Acá no puedo leer imágenes: pegá el texto o usá la app de Claude.';return;}
     const b=$('#rb_go');b.disabled=true;b.textContent='Leyendo…';$('#rb_aimsg').textContent='';
-    try{const g=await sample.json(BK_PROMPT+(t?'\n\nTexto de la reserva:\n'+t:''),{modelTier:'default',cache:false,...(imgs.length?{images:imgs}:{})});go(g);}
+    let extra='',pimgs=[];
+    for(const f of pdfs){try{const r=await readPdf(f,{images:canImg?2:0});extra+=`\n\nTexto del PDF "${f.name}":\n`+r.text.slice(0,20000);pimgs.push(...r.imgs);}catch(e){}}
+    if(pdfs.length&&!extra&&!pimgs.length&&!t&&!imgs.length){b.disabled=false;b.textContent='Leer con Claude';$('#rb_aimsg').textContent='No pude abrir el PDF. Probá con una captura o usá la app de Claude.';return;}
+    const all=[...imgs,...pimgs].slice(0,6);
+    try{const g=await sample.json(BK_PROMPT+(t?'\n\nTexto de la reserva:\n'+t:'')+extra,{modelTier:'default',cache:false,...(all.length?{images:all}:{})});go(g);}
     catch(e){b.disabled=false;b.textContent='Leer con Claude';$('#rb_aimsg').textContent=e&&e.code==='rate_limited'?'Claude está ocupado, probá en un rato.':'No se pudo leer. Probá de nuevo o usá la app de Claude.';}};
 }
 function editDoc(id){const isNew=!id;const d=isNew?{id:uid('d'),tipo:'',titular:'',vencimiento:'',notas:'',adjuntos:[]}:S.documentos.find(x=>x.id===id);
