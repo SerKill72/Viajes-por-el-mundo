@@ -1,4 +1,4 @@
-const C='mv-europa-v1795780643448';
+const C='mv-europa-v1795781048389';
 const FOTOS=[];const FC='mv-europa-fotos',TC='mv-europa-tiles',P='mv-europa';
 const CORE=['./','index.html','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','leaflet/leaflet.css','leaflet/leaflet.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(CORE)).then(()=>caches.open(FC)).then(c=>Promise.all(FOTOS.map(u=>c.match(u).then(h=>h||c.add(u).catch(()=>{}))))).then(()=>self.skipWaiting()));});

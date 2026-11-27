@@ -317,7 +317,7 @@ const ESTADOS={propuesto:'Propuesto',pendiente:'Pendiente de reservar',confirmad
 const FRANJAS=[['traslado','Traslados','行'],['manana','Mañana','上午'],['tarde','Tarde','下午'],['noche','Noche','晚上']];
 const PRIOS={imprescindible:'Imprescindible',recomendado:'Recomendado',opcional:'Opcional'};
 const CATS={historia:'Historia',naturaleza:'Naturaleza',mirador:'Mirador',barrio:'Barrio',moderno:'Moderno',gastronomia:'Gastronomía',espectaculo:'Espectáculo',otro:'Otro'};
-const TIPOS={vuelo:['Vuelo','飞'],tren:['Tren','铁'],transfer:['Traslado','车'],hotel:['Hotel','住'],entrada:['Entrada','票'],excursion:['Excursión','游']};
+const TIPOS={vuelo:['Vuelo','飞'],tren:['Tren','铁'],bus:['Bus','巴'],transfer:['Traslado','车'],hotel:['Hotel','住'],entrada:['Entrada','票'],excursion:['Excursión','游']};
 const GCATS={alojamiento:'Alojamiento',transporte:'Transporte',entradas:'Entradas y excursiones',comida:'Comida',compras:'Compras',conectividad:'Conectividad',otros:'Otros'};
 const CKCATS={documentos:'Documentos',transporte:'Transportes',alojamiento:'Alojamiento',entradas:'Entradas y visitas',conectividad:'Pagos y conectividad',clima:'Clima',equipaje:'Equipaje',otros:'Otros'};
 const CNY0='2027-02-05', CNY1='2027-02-13';
@@ -696,7 +696,7 @@ function newTripSheet(){
     catch(e){b.disabled=false;b.textContent='Armar el viaje con lo charlado';$('#ntmsg').textContent=e&&e.code==='fechas'?'Faltan las fechas: elegilas arriba.':'No se pudo armar el viaje. Probá de nuevo o con un pedido más corto.';}};
 }
 function genPrompt(m,conv){
-  return `Armá el viaje acordado en esta conversación.${m.desde?` Fechas: ${m.desde} a ${m.hasta}.`:''} Nombre del viaje: ${m.nombre}.\n\nConversación:\n${conv}\n\nRespondé solo con un objeto JSON con esta forma (textos en español, fechas YYYY-MM-DD, coordenadas aproximadas en grados decimales, sin horarios ni precios):\n{"nombre":"","desde":"","hasta":"","pais":"código ISO de 2 letras del país principal","ciudades":[{"nombre":"","nombre_local":"nombre en el idioma local","region":"","lat":0,"lng":0,"desde":"","hasta":"","descripcion":"1-2 oraciones","donde_dormir":"zona recomendada"}],"traslados":[{"fecha":"","tipo":"vuelo|tren|transfer","origen":"","destino":"","duracion":"aprox.","notas":""}],"lugares":[{"ciudad":"igual a ciudades.nombre","nombre":"","nombre_local":"","descripcion":"","tiempo":"ej. 2–3 h","prioridad":"imprescindible|recomendado|opcional","categoria":"historia|naturaleza|mirador|barrio|moderno|gastronomia|espectaculo|otro","lat":0,"lng":0,"que_ver":["3 o 4 cosas concretas para ver o hacer dentro del lugar"],"mejor_momento":"cuándo conviene ir y un consejo, sin horarios exactos","consejo":"un consejo práctico"}],"actividades":[{"fecha":"","franja":"traslado|manana|tarde|noche","nombre":"","lugar":"igual a lugares.nombre o vacío"}],"resumen_dias":[{"fecha":"","resumen":""}],"checklist":[{"texto":"","detalle":"","categoria":"documentos|transporte|alojamiento|entradas|conectividad|clima|equipaje|otros","critico":false}]}\nLas ciudades van en orden y sin huecos: la salida de una ciudad es la llegada a la siguiente. Entre 4 y 8 lugares por ciudad.`;
+  return `Armá el viaje acordado en esta conversación.${m.desde?` Fechas: ${m.desde} a ${m.hasta}.`:''} Nombre del viaje: ${m.nombre}.\n\nConversación:\n${conv}\n\nRespondé solo con un objeto JSON con esta forma (textos en español, fechas YYYY-MM-DD, coordenadas aproximadas en grados decimales, sin horarios ni precios):\n{"nombre":"","desde":"","hasta":"","pais":"código ISO de 2 letras del país principal","ciudades":[{"nombre":"","nombre_local":"nombre en el idioma local","region":"","lat":0,"lng":0,"desde":"","hasta":"","descripcion":"1-2 oraciones","donde_dormir":"zona recomendada"}],"traslados":[{"fecha":"","tipo":"vuelo|tren|bus|transfer","origen":"","destino":"","duracion":"aprox.","notas":""}],"lugares":[{"ciudad":"igual a ciudades.nombre","nombre":"","nombre_local":"","descripcion":"","tiempo":"ej. 2–3 h","prioridad":"imprescindible|recomendado|opcional","categoria":"historia|naturaleza|mirador|barrio|moderno|gastronomia|espectaculo|otro","lat":0,"lng":0,"que_ver":["3 o 4 cosas concretas para ver o hacer dentro del lugar"],"mejor_momento":"cuándo conviene ir y un consejo, sin horarios exactos","consejo":"un consejo práctico"}],"actividades":[{"fecha":"","franja":"traslado|manana|tarde|noche","nombre":"","lugar":"igual a lugares.nombre o vacío"}],"resumen_dias":[{"fecha":"","resumen":""}],"checklist":[{"texto":"","detalle":"","categoria":"documentos|transporte|alojamiento|entradas|conectividad|clima|equipaje|otros","critico":false}]}\nLas ciudades van en orden y sin huecos: la salida de una ciudad es la llegada a la siguiente. Entre 4 y 8 lugares por ciudad.`;
 }
 function applyGen(g){
   const t=buildTrip({...S.meta},g);
@@ -825,7 +825,21 @@ function chatUpdSheet(){
     L.querySelectorAll('[data-cu]').forEach(x=>x.onchange=()=>{plan[+x.dataset.cu].on=x.checked;});
     $('#cumsg').textContent='';$('#cuok').hidden=!okN;};
   $('#cuok').onclick=()=>{const n=updApply(plan);closeLayer();render();toast(n?`${n} cambio${n>1?'s':''} aplicado${n>1?'s':''}`:'No se aplicó ningún cambio');};}
-function parseGen(txt){const a=txt.indexOf('{'),b=txt.lastIndexOf('}');if(a<0||b<a)throw {code:'json'};try{return JSON.parse(txt.slice(a,b+1));}catch(e){throw {code:'json'};}}
+// Limpia lo que queda al copiar desde un chat con formato: entidades HTML, barras al final de línea, bloques ``` y escapes de Markdown
+function cleanPasted(txt){let t=String(txt||'');
+  if(/&(#x?[0-9a-f]+|[a-z]+);/i.test(t)){const ta=document.createElement('textarea');ta.innerHTML=t;t=ta.value;}
+  t=t.replace(/ /g,' ').replace(/\r\n?/g,'\n').replace(/\\\n/g,'\n').replace(/\\$/,'').replace(/```[a-z]*\n?/gi,'');
+  return t;}
+function parseJsonLoose(txt){const t=cleanPasted(txt);const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)throw {code:'json',msg:'No encontré un bloque que empiece con { y termine con }.'};
+  let j=t.slice(a,b+1);const tries=[j,j.replace(/\\([^"\\\/bfnrtu])/g,'$1'),j.replace(/\\([^"\\\/bfnrtu])/g,'$1').replace(/[“”]/g,'"').replace(/,\s*([}\]])/g,'$1')];let err;
+  for(const x of tries){try{return JSON.parse(x);}catch(e){err=e;}}
+  const m=/position (\d+)/.exec(String(err&&err.message));let where='';if(m){const pos=+m[1];const pre=tries[2].slice(0,pos);where=` Revisá cerca de la línea ${pre.split('\n').length}: “${tries[2].slice(Math.max(0,pos-40),pos+20).replace(/\s+/g,' ')}”.`;}
+  throw {code:'json',msg:'El texto no es un JSON válido.'+where};}
+function parseGen(txt){return parseJsonLoose(txt);}
+function normTrip(o){DOCKEYS.forEach(k=>{if(k!=='meta'&&!Array.isArray(o[k]))o[k]=[];});
+  o.reservas.forEach(b=>{if((b.tipo==='entrada'||b.tipo==='excursion')&&!b.origen&&b.nombre)b.origen=b.nombre;if(!TIPOS[b.tipo])b.tipo='transfer';if(!b.adjuntos)b.adjuntos=[];});
+  o.lugares.forEach(p=>{if(!p.adjuntos)p.adjuntos=[];});o.documentos.forEach(d=>{if(!d.adjuntos)d.adjuntos=[];});
+  o.dias.forEach((d,i)=>{if(!d.n)d.n=i+1;});return o;}
 function suggestSheet(){
   const chat=[];let sample=null;const m={nombre:S.meta.nombre,desde:S.meta.desde,hasta:S.meta.hasta,pais:S.meta.pais||''};
   const has=S.ciudades.length||S.actividades.length;
@@ -866,9 +880,12 @@ function welcomeSheet(){
    <p class="small muted">Planificá tu viaje día por día: recorrido, mapa, lugares, reservas, gastos y pendientes. Funciona sin conexión y todo queda guardado en este teléfono.</p>
    <div class="acts"><button class="btn" data-importtrip>Importar un viaje</button><button class="btn seal" data-newtrip>+ Crear mi primer viaje</button></div></div></div>`;}
 function importTrip(){$('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Importar viaje</h3><p class="small muted">Pegá el respaldo de un viaje (lo copiás con “Copiar respaldo” en Pendientes → Ajustes, en la app de Claude o en otro teléfono). Se agrega como un viaje nuevo.</p><div class="form" style="grid-template-columns:1fr"><div class="f"><textarea id="imp" style="min-height:160px"></textarea></div></div><div class="acts"><span class="small" id="impmsg"></span><div class="row"><button class="btn" data-closelayer>Cancelar</button><button class="btn primary" id="impok">Importar</button></div></div></div></div>`;
-  $('#impok').onclick=()=>{try{const o=JSON.parse($('#imp').value);if(!o||!o.meta||!o.dias)throw 0;const id=(o.meta.id&&!TRIPS.some(t=>t.id===o.meta.id)&&!(SIN_CHINA&&o.meta.id===CHINA_ID))?o.meta.id:slug(o.meta.nombre)+'-'+Date.now().toString(36).slice(-4);o.meta.id=id;const st={};DOCKEYS.forEach(k=>st[k]=o[k]??(k==='meta'?{}:[]));
+  $('#impok').onclick=()=>{let o;try{o=parseJsonLoose($('#imp').value);}catch(e){$('#impmsg').textContent=e.msg||'El texto no es un respaldo de viaje válido.';return;}
+    if(!o||!o.meta||!o.meta.nombre){$('#impmsg').textContent='Falta la sección "meta" con el nombre del viaje.';return;}
+    if(!Array.isArray(o.dias)||!o.dias.length){$('#impmsg').textContent='Falta la sección "dias" con los días del viaje.';return;}
+    try{normTrip(o);const id=(o.meta.id&&!TRIPS.some(t=>t.id===o.meta.id)&&!(SIN_CHINA&&o.meta.id===CHINA_ID))?o.meta.id:slug(o.meta.nombre)+'-'+Date.now().toString(36).slice(-4);o.meta.id=id;const st={};DOCKEYS.forEach(k=>st[k]=o[k]??(k==='meta'?{}:[]));
     if(!lsSet(lsKeyFor(id),{S:st,pending:DOCKEYS,t:Date.now()})){$('#impmsg').textContent='No hay espacio en este equipo.';return;}
-    TRIPS=TRIPS.filter(t=>t.id!==id);TRIPS.push({id,nombre:o.meta.nombre,desde:o.meta.desde,hasta:o.meta.hasta,pais:o.meta.pais||''});saveTripIndex().then(()=>openTrip(id));}catch(e){$('#impmsg').textContent='El texto no es un respaldo de viaje válido.';}};}
+    TRIPS=TRIPS.filter(t=>t.id!==id);TRIPS.push({id,nombre:o.meta.nombre,desde:o.meta.desde,hasta:o.meta.hasta,pais:o.meta.pais||''});saveTripIndex().then(()=>openTrip(id));}catch(e){$('#impmsg').textContent='No se pudo importar: '+(e&&e.message||'formato inesperado')+'.';}};}
 
 // ---------- ITINERARIO ----------
 function vItin(v,now){
@@ -1282,7 +1299,7 @@ function vPend(v){
    <div class="small muted">${db?'Los cambios se guardan en tu cuenta de Claude y también en este equipo, así la app sigue mostrando lo último aunque no haya conexión.':'Los cambios se guardan en este equipo y funcionan sin conexión.'} Para pasar los datos entre la versión de Claude y la instalada en el teléfono, usá “Copiar respaldo” en una y “Restaurar respaldo” en la otra. Las fotos propias se guardan en cada equipo y no viajan en el respaldo: conservá siempre los originales en la app Fotos.</div>
    <div class="small muted">Para cargar reservas, clima o novedades de los lugares sin tipear, pedíselo a Claude en el proyecto: puede actualizar estos mismos datos y la app los muestra al abrirla.</div>
    <div class="row"><button class="btn sm" data-trips>Mis viajes</button><button class="btn sm" data-newtrip>+ Nuevo viaje</button><button class="btn sm" data-backup>Copiar respaldo</button><button class="btn sm" data-restore>Restaurar respaldo</button></div>
-   <div class="small muted">Versión de la app: 27 nov, 08:57 a. m.</div>
+   <div class="small muted">Versión de la app: 27 nov, 09:04 a. m.</div>
   </div>${syncCardHtml()}`;
   wireSyncCard();
   $('#viajsave').onclick=()=>{S.meta.viajeros=$('#viaj').value.split(',').map(s=>s.trim()).filter(Boolean);if(!S.meta.viajeros.length)S.meta.viajeros=['Sergio'];commit('meta');toast('Viajeros guardados');};
