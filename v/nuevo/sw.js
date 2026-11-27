@@ -1,10 +1,11 @@
-const C='mv-nuevo-v1795745117615';
+const C='mv-nuevo-v1795747621699';
 const FOTOS=[];const FC='mv-nuevo-fotos',TC='mv-nuevo-tiles',P='mv-nuevo';
 const CORE=['./','index.html','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','leaflet/leaflet.css','leaflet/leaflet.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(CORE)).then(()=>caches.open(FC)).then(c=>Promise.all(FOTOS.map(u=>c.match(u).then(h=>h||c.add(u).catch(()=>{}))))).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C&&(k.startsWith(P+'-v')||/^china2027-\d+$/.test(k)&&P==='china2027')).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;
- const u=new URL(r.url);const font=/fonts\.(googleapis|gstatic)\.com$/.test(u.hostname);const tile=/autonavi\.com$|tile\.openstreetmap\.org$/.test(u.hostname);
+ const u=new URL(r.url);const font=/fonts\.(googleapis|gstatic)\.com$/.test(u.hostname);const tile=/autonavi\.com$|tile\.openstreetmap\.org$/.test(u.hostname);const wimg=u.hostname==='upload.wikimedia.org';
+ if(wimg){e.respondWith(caches.open(FC).then(c=>c.match(r.url).then(hit=>hit||fetch(r.url,{mode:'no-cors'}).then(res=>{c.put(r.url,res.clone());return res;}))));return;}
  if(tile){e.respondWith(caches.open(TC).then(c=>c.match(r.url).then(hit=>hit||fetch(r.url,{mode:'no-cors'}).then(res=>{c.put(r.url,res.clone());return res;}))));return;}
  if(u.origin!==location.origin&&!font)return;
  if(P==='china2027'&&u.pathname.startsWith(new URL('v/',self.registration.scope).pathname))return;
