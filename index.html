@@ -725,7 +725,7 @@ function dayCard(d,now){
 function actRow(a){
   const p=a.lugarId&&placeById(a.lugarId); const b=a.reservaId&&bookingById(a.reservaId);
   const st=b?b.estado:a.estado;
-  const sub=[a.horario?`<span>${h(a.horario)}</span>`:'', (st!=='propuesto')?pill(st):'', a.requiere_reserva&&!b?'<span>Requiere reserva</span>':'', p?`<span class="cn">${h(p.nombre_local)}</span>`:'', p&&p.tiempo?`<span>${h(p.tiempo)}</span>`:'', b&&b.numero?`<span>${h(b.numero)}</span>`:'', a.costo_cny!=null?`<span>¥${fmt(a.costo_cny)}</span>`:''].filter(Boolean).join('');
+  const sub=[a.horario?`<span>${h(a.horario)}</span>`:'', (st!=='propuesto')?pill(st):'', a.requiere_reserva&&!b?'<span>Requiere reserva</span>':'', p?`<span class="cn">${h(p.nombre_local)}</span>`:'', p&&p.tiempo?`<span>${h(p.tiempo)}</span>`:'', b&&b.numero?`<span>${h(b.numero)}</span>`:'', b&&b.localizador?`<span>Cód. ${h(b.localizador)}</span>`:'', b&&b.tipo!=='hotel'&&b.estacion_origen?`<span>${h(b.estacion_origen)}</span>`:'', a.costo_cny!=null?`<span>¥${fmt(a.costo_cny)}</span>`:''].filter(Boolean).join('');
   return `<div class="act ${a.franja==='traslado'?'tr':''} ${st==='realizado'?'done':''} ${st==='cancelado'?'cancel':''}" data-act="${h(a.id)}"><button class="hdl" aria-label="Mover ${h(a.nombre)}" data-hdl><svg viewBox="0 0 10 16"><circle cx="2.5" cy="3" r="1.4"/><circle cx="7.5" cy="3" r="1.4"/><circle cx="2.5" cy="8" r="1.4"/><circle cx="7.5" cy="8" r="1.4"/><circle cx="2.5" cy="13" r="1.4"/><circle cx="7.5" cy="13" r="1.4"/></svg></button><button class="body" data-editact="${h(a.id)}"><div class="nm">${h(a.nombre)}</div>${sub?`<div class="sub">${sub}</div>`:''}</button></div>`;
 }
 function jumpTo(f,smooth=true){if(ui.tab!=='itinerario'){location.hash='itinerario';setTimeout(()=>jumpTo(f,false),80);return;}const el=document.getElementById('d-'+f);if(el)el.scrollIntoView({behavior:smooth&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'auto',block:'start'});const c=document.querySelector(`[data-jump="${f}"]`);if(c)c.scrollIntoView({inline:'center',block:'nearest'});}
@@ -953,7 +953,7 @@ function vReservas(v){
     const list=S.reservas.filter(b=>!map[f]||map[f].includes(b.tipo)).sort((a,b)=>(a.fecha+(a.hora_salida||'')).localeCompare(b.fecha+(b.hora_salida||'')));
     body=list.map(bkCard).join('')||'<div class="card pad muted">No hay reservas de este tipo.</div>';
   }
-  v.innerHTML=`<div class="sec-title"><h2>Mis reservas</h2><button class="btn sm" data-addbk>+ Reserva</button></div>
+  v.innerHTML=`<div class="sec-title"><h2>Mis reservas</h2><div class="row"><button class="btn sm seal" data-readbk>Cargar desde archivo</button><button class="btn sm" data-addbk>+ Reserva</button></div></div>
   <div class="kpis"><div class="kpi"><b>${cnt('confirmado')+cnt('realizado')}</b><span>confirmadas</span></div><div class="kpi"><b>${cnt('pendiente')}</b><span>pendientes de reservar</span></div><div class="kpi"><b>${cnt('propuesto')}</b><span>propuestas</span></div><div class="kpi"><b>${cnt('cancelado')}</b><span>canceladas</span></div></div>
   <div class="chips">${chip('todas','Todas')}${chip('vuelo','Vuelos')}${chip('tren','Trenes')}${chip('transfer','Traslados')}${chip('hotel','Hoteles')}${chip('entrada','Entradas y excursiones')}${chip('documentos','Documentos')}</div>
   <div class="grid2">${body}</div>`;
@@ -1041,7 +1041,7 @@ function vPend(v){
    <div class="small muted">${db?'Los cambios se guardan en tu cuenta de Claude y también en este equipo, así la app sigue mostrando lo último aunque no haya conexión.':'Los cambios se guardan en este equipo y funcionan sin conexión.'} Para pasar los datos entre la versión de Claude y la instalada en el teléfono, usá “Copiar respaldo” en una y “Restaurar respaldo” en la otra. Las fotos propias se guardan en cada equipo y no viajan en el respaldo: conservá siempre los originales en la app Fotos.</div>
    <div class="small muted">Para cargar reservas, clima o novedades de los lugares sin tipear, pedíselo a Claude en el proyecto: puede actualizar estos mismos datos y la app los muestra al abrirla.</div>
    <div class="row"><button class="btn sm" data-trips>Mis viajes</button><button class="btn sm" data-newtrip>+ Nuevo viaje</button><button class="btn sm" data-backup>Copiar respaldo</button><button class="btn sm" data-restore>Restaurar respaldo</button></div>
-   <div class="small muted">Versión de la app: 26 nov, 10:11 p. m.</div>
+   <div class="small muted">Versión de la app: 26 nov, 10:24 p. m.</div>
   </div>`;
   $('#viajsave').onclick=()=>{S.meta.viajeros=$('#viaj').value.split(',').map(s=>s.trim()).filter(Boolean);if(!S.meta.viajeros.length)S.meta.viajeros=['Sergio'];commit('meta');toast('Viajeros guardados');};
 }
@@ -1093,10 +1093,12 @@ function editPlace(id){
     onDelete:isNew?null:()=>{S.lugares=S.lugares.filter(x=>x.id!==p.id);S.actividades.forEach(a=>{if(a.lugarId===p.id)a.lugarId=null;});commit('lugares','actividades');}});
   wireAttach(layer,p,'lugares');
 }
-function editBk(id){
+function editBk(id,pre,after){
   const isNew=!id; const b=isNew?{id:uid('b'),tipo:'tren',fecha:S.dias[0].fecha,origen:'',destino:'',estado:'pendiente',hora_salida:'',hora_llegada:'',numero:'',compania:'',asientos:'',pasajeros:'',localizador:'',precio:null,moneda:'CNY',notas:'',adjuntos:[],duracion:''}:bookingById(id);
-  const hotel=b.tipo==='hotel';
-  const common=[{k:'estado',l:'Estado',t:'select',o:stOpts},{k:'localizador',l:'Localizador / confirmación'},{k:'precio',l:'Precio',t:'num'},{k:'moneda',l:'Moneda',t:'select',o:[['CNY','CNY (yuanes)'],['USD','USD (dólares)']]}];
+  if(pre&&isNew)Object.assign(b,Object.fromEntries(Object.entries(pre).filter(([k,v])=>v!==''&&v!=null)));
+  const hotel=(pre&&pre.tipo||b.tipo)==='hotel';
+  const MON=['CNY','USD','EUR','GBP','CHF','ARS','JPY','BRL'];const mon=[...new Set([...(MON),pre&&pre.moneda||b.moneda||'USD'])].filter(Boolean).map(m=>[m,m==='CNY'?'CNY (yuanes)':m==='USD'?'USD (dólares)':m]);
+  const common=[{k:'estado',l:'Estado',t:'select',o:stOpts},{k:'localizador',l:'Localizador / confirmación'},{k:'precio',l:'Precio',t:'num'},{k:'moneda',l:'Moneda',t:'select',o:mon}];
   const fields=hotel?[
     {k:'hotel',l:'Hotel',w:1},{k:'zona',l:'Zona'},{k:'categoria',l:'Tipo'},{k:'fecha',l:'Check-in (fecha)',t:'date'},{k:'checkout',l:'Check-out (fecha)',t:'date'},
     {k:'direccion_en',l:'Dirección (inglés)',w:1},{k:'direccion_cn',l:'Dirección en chino',w:1},{k:'contacto',l:'Contacto'},{k:'horario_checkin',l:'Horario de check-in'},{k:'cancelacion',l:'Política de cancelación',w:1},{k:'desayuno',l:'Desayuno'},...common,{k:'notas',l:'Notas',t:'area',w:1}
@@ -1105,9 +1107,71 @@ function editBk(id){
     {k:'estacion_origen',l:'Estación de origen (chino)'},{k:'estacion_destino',l:'Estación de destino (chino)'},{k:'hora_salida',l:'Hora de salida',ph:'Ej.: 08:15'},{k:'hora_llegada',l:'Hora de llegada'},
     {k:'compania',l:'Compañía'},{k:'numero',l:'Número (tren / vuelo)'},{k:'asientos',l:'Asientos'},{k:'pasajeros',l:'Pasajeros'},{k:'duracion',l:'Duración orientativa'},...common,{k:'notas',l:'Notas',t:'area',w:1}
   ];
-  const layer=sheet(isNew?'Nueva reserva':'Editar reserva',fields,b,{extra:attachUi(b),onSave:o=>{Object.assign(b,o);if(hotel&&b.fecha&&b.checkout)b.noches=Math.max(0,Math.round((pd(b.checkout)-pd(b.fecha))/864e5));if(isNew){if(!b.ciudad)b.ciudad=cityOfDate(b.fecha);S.reservas.push(b);}commit('reservas');},
+  const shown=pre&&!isNew?{...b,...Object.fromEntries(Object.entries(pre).filter(([k,v])=>v!==''&&v!=null&&k!=='adjuntosNuevos'))}:b;
+  const layer=sheet(pre?'Revisá la reserva':isNew?'Nueva reserva':'Editar reserva',fields,shown,{extra:(pre?'<div class="f w small muted">Datos leídos del archivo. Revisalos y corregí lo que haga falta antes de guardar.</div>':'')+attachUi(b),onSave:o=>{Object.assign(b,o);if(pre&&pre.tipo)b.tipo=pre.tipo;if(hotel&&b.fecha&&b.checkout)b.noches=Math.max(0,Math.round((pd(b.checkout)-pd(b.fecha))/864e5));if(isNew){if(!b.ciudad)b.ciudad=cityOfDate(b.fecha);S.reservas.push(b);}if(pre){if(pre.__files&&pre.__files.length){const fs=pre.__files;delete pre.__files;delete b.__files;attachFiles(b,fs).then(()=>commit('reservas'));}delete b.__files;linkAct(b);commit('reservas','actividades');if(after)setTimeout(after,350);}else commit('reservas');},
     onDelete:isNew?null:()=>{S.reservas=S.reservas.filter(x=>x.id!==b.id);S.actividades.forEach(a=>{if(a.reservaId===b.id)a.reservaId=null;});commit('reservas','actividades');}});
   wireAttach(layer,b,'reservas');
+}
+function bkTitle(b){const T=(TIPOS[b.tipo]||['Reserva'])[0];
+  if(b.tipo==='hotel')return 'Check-in: '+(b.hotel||'hotel');
+  if(b.tipo==='entrada'||b.tipo==='excursion')return T+': '+(b.origen||b.destino||'');
+  return [T,b.numero,[b.origen,b.destino].filter(Boolean).join(' → ')].filter(Boolean).join(' ');}
+function linkAct(b){
+  let a=S.actividades.find(x=>x.reservaId===b.id);
+  if(!a){const tr=['vuelo','tren','transfer'].includes(b.tipo);
+    const words=[b.destino,b.origen,b.hotel,b.compania].filter(Boolean).map(x=>x.toLowerCase().split(/[\s,–-]+/)[0]).filter(w=>w.length>2);
+    a=S.actividades.find(x=>x.fecha===b.fecha&&!x.reservaId&&(tr?x.franja==='traslado':true)&&words.some(w=>x.nombre.toLowerCase().includes(w)));
+    if(!a&&b.fecha&&dayByDate(b.fecha)){a={id:uid('a'),fecha:b.fecha,franja:tr?'traslado':b.tipo==='hotel'?'tarde':'manana',orden:Math.max(0,...S.actividades.map(x=>x.orden||0))+1,nombre:bkTitle(b),lugarId:null,horario:null,estado:b.estado,requiere_reserva:false,costo_cny:null,notas:'',reservaId:null};S.actividades.push(a);}}
+  if(!a)return;a.reservaId=b.id;
+  const hs=b.tipo==='hotel'?b.horario_checkin:[b.hora_salida,b.hora_llegada].filter(Boolean).join(' – ');if(hs)a.horario=hs;
+  if(['confirmado','realizado'].includes(b.estado))a.estado=b.estado;}
+const BK_PROMPT=`Leé la reserva, ticket o confirmación y devolvé solo un objeto JSON con esta forma:
+{"reservas":[{"tipo":"vuelo|tren|transfer|hotel|entrada|excursion","fecha":"YYYY-MM-DD (salida, check-in o día de la entrada)","checkout":"YYYY-MM-DD (solo hotel)","origen":"ciudad de salida, o nombre de la atracción si es una entrada","destino":"ciudad de llegada","estacion_origen":"aeropuerto o estación de salida, con terminal","estacion_destino":"aeropuerto o estación de llegada, con terminal","hora_salida":"HH:MM","hora_llegada":"HH:MM","compania":"","numero":"número de vuelo o tren","asientos":"","pasajeros":"nombres separados por coma","localizador":"código de reserva","hotel":"nombre del hotel","direccion":"dirección completa","contacto":"teléfono o mail","horario_checkin":"","cancelacion":"política de cancelación, breve","desayuno":"incluido / no incluido","precio":null,"moneda":"código ISO de 3 letras","notas":"otros datos útiles: equipaje, puerta, punto de encuentro, qué llevar"}]}
+Un elemento por cada tramo (ida y vuelta son dos) o por cada reserva distinta. Copiá los datos tal como aparecen. Si un dato no está, dejalo vacío o null. No inventes ni completes nada que no figure.`;
+function bkDraft(r){const tipo=TIPOS[r.tipo]?r.tipo:'transfer';const str=v=>v==null?'':String(v).trim();
+  const d={tipo,fecha:/^\d{4}-\d\d-\d\d$/.test(str(r.fecha))?str(r.fecha):'',origen:str(r.origen),destino:str(r.destino),estacion_origen:str(r.estacion_origen),estacion_destino:str(r.estacion_destino),hora_salida:str(r.hora_salida),hora_llegada:str(r.hora_llegada),compania:str(r.compania),numero:str(r.numero),asientos:str(r.asientos),pasajeros:str(r.pasajeros),localizador:str(r.localizador),notas:str(r.notas),precio:isFinite(parseFloat(r.precio))?parseFloat(r.precio):null,moneda:/^[A-Z]{3}$/.test(str(r.moneda))?str(r.moneda):''};
+  if(tipo==='hotel')Object.assign(d,{hotel:str(r.hotel),checkout:/^\d{4}-\d\d-\d\d$/.test(str(r.checkout))?str(r.checkout):'',direccion_en:str(r.direccion),contacto:str(r.contacto),horario_checkin:str(r.horario_checkin),cancelacion:str(r.cancelacion),desayuno:str(r.desayuno)});
+  d.estado=d.localizador?'confirmado':'pendiente';return d;}
+async function attachFiles(o,files){const a=await getAssets();for(const f of files){const id=uid('att');const rec={id,nombre:f.name,tipo:f.type||''};
+  try{await idbPut(id,f);rec.local=true;}catch(e){}if(a){try{const r=await a.upload(f);rec.url=r.url;rec.assetId=r.id;}catch(e){}}
+  if(rec.local||rec.url){o.adjuntos=o.adjuntos||[];o.adjuntos.push(rec);}}}
+function reviewDrafts(list){
+  const step=i=>{if(i>=list.length){render();toast(list.length>1?`Listo: ${list.length} reservas cargadas.`:'Reserva cargada.');return;}
+    const d=list[i];const ex=S.reservas.find(b=>b.tipo===d.tipo&&b.fecha===d.fecha&&!b.localizador&&(d.tipo!=='hotel'||!b.hotel));
+    editBk(ex?ex.id:null,d,()=>step(i+1));};
+  step(0);}
+function readBkSheet(){
+  let sample=null,canImg=false;
+  $('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Cargar reserva desde archivo</h3>
+   <p class="small muted">Vuelo, tren, hotel, entradas o excursiones. Claude lee el archivo y completa los datos; vos los revisás antes de guardar.</p>
+   <div class="form" style="grid-template-columns:1fr">
+    <div class="f"><label for="rb_f">Archivo (captura o PDF)</label><input type="file" id="rb_f" accept="image/*,application/pdf" multiple></div>
+    <div class="f"><label for="rb_t">O pegá el texto del mail de confirmación</label><textarea id="rb_t" style="min-height:70px"></textarea></div></div>
+   <div id="rb_ai" hidden style="margin-top:8px"><button class="btn seal" id="rb_go">Leer con Claude</button> <span class="small muted" id="rb_aimsg"></span></div>
+   <div id="rb_off" style="margin-top:12px;display:flex;flex-direction:column;gap:6px">
+     <b style="font-size:14px" id="rb_offt">Con la app de Claude</b>
+     <span class="small muted">1. Tocá "Copiar pedido". 2. En la app de Claude, adjuntá el archivo de la reserva, pegá el pedido y enviá. 3. Copiá la respuesta completa y pegala acá abajo.</span>
+     <button class="btn" id="rb_copy">Copiar pedido para Claude</button>
+     <div class="form" style="grid-template-columns:1fr"><div class="f"><label for="rb_r">Respuesta de Claude</label><textarea id="rb_r" style="min-height:70px"></textarea></div></div>
+     <button class="btn" id="rb_use">Usar la respuesta</button></div>
+   <span class="small" id="rb_msg"></span>
+   <div class="acts"><button class="btn" data-closelayer>Cancelar</button></div></div></div>`;
+  $('.scrim').addEventListener('click',e=>{if(e.target.classList.contains('scrim'))closeLayer();});
+  const files=()=>[...$('#rb_f').files];
+  const go=(g)=>{const list=((g&&g.reservas)||(Array.isArray(g)?g:[g])).filter(Boolean).map(bkDraft).filter(d=>d.fecha||d.localizador||d.numero||d.hotel);
+    if(!list.length){$('#rb_msg').textContent='No encontré datos de una reserva. Probá con otra captura o con el texto del mail.';return;}
+    list[0].__files=files();$('#layer').innerHTML='';reviewDrafts(list);};
+  (async()=>{try{sample=await (window.claude&&window.claude.use?window.claude.use('sample'):null);}catch(e){}
+    if(!sample)return;try{canImg=!!(await sample.limits()).images;}catch(e){}
+    $('#rb_ai').hidden=false;$('#rb_offt').textContent='Si el archivo es un PDF';})();
+  $('#rb_copy').onclick=()=>{const t=$('#rb_t').value.trim();copy(BK_PROMPT+(t?'\n\nTexto de la reserva:\n'+t:''),'Pedido copiado. Pegalo en Claude junto con el archivo.');};
+  $('#rb_use').onclick=()=>{try{go(parseGen($('#rb_r').value));}catch(e){$('#rb_msg').textContent='No encontré los datos en lo que pegaste. Copiá la respuesta completa de Claude.';}};
+  $('#rb_go').onclick=async()=>{const t=$('#rb_t').value.trim();const imgs=files().filter(f=>/^image\//.test(f.type));const pdfs=files().filter(f=>!/^image\//.test(f.type));
+    if(!t&&!imgs.length){$('#rb_aimsg').textContent=pdfs.length?'Los PDF no los puedo leer acá: mandá una captura, pegá el texto o usá la app de Claude (abajo).':'Elegí una captura o pegá el texto.';return;}
+    if(imgs.length&&!canImg){$('#rb_aimsg').textContent='Acá no puedo leer imágenes: pegá el texto o usá la app de Claude.';return;}
+    const b=$('#rb_go');b.disabled=true;b.textContent='Leyendo…';$('#rb_aimsg').textContent='';
+    try{const g=await sample.json(BK_PROMPT+(t?'\n\nTexto de la reserva:\n'+t:''),{modelTier:'default',cache:false,...(imgs.length?{images:imgs}:{})});go(g);}
+    catch(e){b.disabled=false;b.textContent='Leer con Claude';$('#rb_aimsg').textContent=e&&e.code==='rate_limited'?'Claude está ocupado, probá en un rato.':'No se pudo leer. Probá de nuevo o usá la app de Claude.';}};
 }
 function editDoc(id){const isNew=!id;const d=isNew?{id:uid('d'),tipo:'',titular:'',vencimiento:'',notas:'',adjuntos:[]}:S.documentos.find(x=>x.id===id);
   const layer=sheet(isNew?'Nuevo documento':'Editar documento',[{k:'tipo',l:'Tipo',w:1,ph:'Pasaporte, seguro, visa…'},{k:'titular',l:'Titular'},{k:'vencimiento',l:'Vencimiento',t:'date'},{k:'notas',l:'Notas',t:'area',w:1}],d,{extra:attachUi(d),onSave:o=>{Object.assign(d,o);if(isNew)S.documentos.push(d);commit('documentos');},onDelete:isNew?null:()=>{S.documentos=S.documentos.filter(x=>x.id!==d.id);commit('documentos');}});wireAttach(layer,d,'documentos');}
@@ -1156,7 +1220,7 @@ function restore(){$('#layer').innerHTML=`<div class="scrim"><div class="sheet">
 
 // ---------- eventos ----------
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-jump],[data-goday],[data-addact],[data-editact],[data-editday],[data-swapzjj],[data-mapcity],[data-mapcat],[data-mapall],[data-mz],[data-mylocation],[data-tilesdl],[data-pcity],[data-pfilt],[data-routeopen],[data-cup],[data-cdown],[data-editcity],[data-addcity],[data-tripdates],[data-applyroute],[data-addphotos],[data-photo],[data-openatt],[data-trips],[data-opentrip],[data-newtrip],[data-suggest],[data-importtrip],[data-closelayer],[data-visit],[data-discard],[data-editplace],[data-addplace],[data-taxi],[data-bkf],[data-addbk],[data-editbk],[data-confirmbk],[data-adddoc],[data-editdoc],[data-addgasto],[data-editgasto],[data-addck],[data-editck],[data-copyck],[data-backup],[data-restore],#sync');
+  const t=e.target.closest('[data-jump],[data-goday],[data-addact],[data-editact],[data-editday],[data-swapzjj],[data-mapcity],[data-mapcat],[data-mapall],[data-mz],[data-mylocation],[data-tilesdl],[data-pcity],[data-pfilt],[data-routeopen],[data-cup],[data-cdown],[data-editcity],[data-addcity],[data-tripdates],[data-applyroute],[data-addphotos],[data-photo],[data-openatt],[data-trips],[data-opentrip],[data-newtrip],[data-suggest],[data-importtrip],[data-closelayer],[data-visit],[data-discard],[data-editplace],[data-addplace],[data-taxi],[data-bkf],[data-addbk],[data-readbk],[data-editbk],[data-confirmbk],[data-adddoc],[data-editdoc],[data-addgasto],[data-editgasto],[data-addck],[data-editck],[data-copyck],[data-backup],[data-restore],#sync');
   if(!t)return; const ds=t.dataset;
   if(ds.jump)return jumpTo(ds.jump);
   if(ds.goday){e.preventDefault();return jumpTo(ds.goday);}
@@ -1194,6 +1258,7 @@ document.addEventListener('click',e=>{
   if(ds.taxi!=null)return taxi(ds.taxi,ds.taxies,ds.taxicity);
   if(ds.bkf){ui.bkFilter=ds.bkf;saveUi();return render();}
   if('addbk' in ds)return editBk(null);
+  if('readbk' in ds)return readBkSheet();
   if(ds.editbk)return editBk(ds.editbk);
   if(ds.confirmbk){const b=bookingById(ds.confirmbk);b.estado='confirmado';commit('reservas');render();return toast('Reserva confirmada. Cargá el localizador en Editar.');}
   if('adddoc' in ds)return editDoc(null);
