@@ -552,7 +552,7 @@ const totalNights=()=>S.ciudades.reduce((t,c)=>t+(Number(c.noches)||0),0);
 function routeCard(){
   const open=ui.routeOpen;
   return `<div class="card pad" style="display:flex;flex-direction:column;gap:10px">
-   <div class="row" style="justify-content:space-between"><h3 style="font-size:16px">Recorrido</h3><div class="row">${S.meta.id!==CHINA_ID?'<button class="btn sm seal" data-suggest>Sugerir recorrido</button>':''}<button class="btn sm" data-routeopen>${open?'Cerrar':'Cambiar recorrido'}</button></div></div>
+   <div class="row" style="justify-content:space-between"><h3 style="font-size:16px">Recorrido</h3><div class="row">${S.meta.id!==CHINA_ID?'<button class="btn sm seal" data-suggest>Sugerir recorrido</button>':''}<button class="btn sm" data-chatupd>Actualizar desde ChatGPT</button><button class="btn sm" data-routeopen>${open?'Cerrar':'Cambiar recorrido'}</button></div></div>
    ${open?`<div class="rlist">${S.ciudades.map((c,i)=>`<div class="rrow"><span class="num" style="background:${cityCol(c.id)}">${i+1}</span><div style="flex:1;min-width:0"><b>${h(c.nombre)}</b> <span class="cn small muted">${h(c.cn)}</span><div class="small muted">${fd(c.desde)}${c.hasta!==c.desde?' → '+fd(c.hasta):''} · ${c.noches?c.noches+(c.noches==1?' noche':' noches'):'sin noche'}</div></div><button class="btn sm ghost" data-cup="${i}" aria-label="Subir" ${i?'':'disabled'}>↑</button><button class="btn sm ghost" data-cdown="${i}" aria-label="Bajar" ${i<S.ciudades.length-1?'':'disabled'}>↓</button><button class="btn sm" data-editcity="${h(c.id)}">Editar</button></div>`).join('')}</div>
    <div class="row"><button class="btn sm" data-addcity>+ Ciudad</button><button class="btn sm" data-tripdates>Fechas del viaje</button><button class="btn sm" data-applyroute>Asignar ciudades a los días</button></div>
    <div class="small muted">Al guardar una ciudad, cada día toma la ciudad que corresponde a su fecha. Las actividades y reservas no se borran.</div>`
@@ -702,17 +702,135 @@ function applyGen(g){
   const t=buildTrip({...S.meta},g);
   if(!t.ciudades.length)throw {code:'vacio'};
   S.ciudades=t.ciudades;S.lugares=t.lugares;S.actividades=t.actividades;S.dias=t.dias;
-  S.reservas=S.reservas.filter(r=>!/^b-(hotel|tr)-/.test(r.id)).concat(t.reservas);
+  S.reservas=S.reservas.filter(r=>!/^b-(hotel|tr)-/.test(r.id)||bkProtected(r));const keep=new Set(S.reservas.map(r=>r.id));S.reservas=S.reservas.concat(t.reservas.filter(r=>!keep.has(r.id)));
   const have=new Set(S.checklist.map(c=>c.texto));t.checklist.forEach((c,i)=>{if(!have.has(c.texto))S.checklist.push({...c,id:'cg'+Date.now().toString(36)+i});});
   syncCities();commit('ciudades','dias','lugares','actividades','reservas','checklist');
   $('#layer').innerHTML='';ui.routeOpen=false;render();toast('Recorrido cargado. Podés cambiar lo que quieras.');
 }
+// ---------- ACTUALIZAR DESDE CHATGPT ----------
+const bkProtected=b=>!!b&&(['confirmado','realizado'].includes(b.estado)||!!String(b.localizador||'').trim()||!!String(b.hotel||'').trim()||(b.adjuntos||[]).length>0);
+const actProtected=a=>!!a&&(a.estado==='realizado'||bkProtected(bookingById(a.reservaId)));
+const UPD_FIELDS={
+  lugar:['ciudad','nombre','nombre_local','descripcion','que_ver','mejor_momento','tiempo','prioridad','categoria','lat','lng','horario','entradas','notas','requiere_reserva'],
+  actividad:['fecha','franja','orden','nombre','lugarId','horario','requiere_reserva','estado','notas'],
+  dia:['titulo','notas','estado'],
+  ciudad:['perfil','zona'],
+  checklist:['texto','detalle','cat','critico','hecho'],
+  reserva:['tipo','estado','fecha','origen','destino','hora_salida','hora_llegada','duracion','numero','compania','ciudad','checkout','noches','zona','categoria','notas'],
+  gasto:['fecha','ciudad','categoria','concepto','importe','moneda','persona','tipo']};
+const UPD_COL={lugar:'lugares',actividad:'actividades',dia:'dias',ciudad:'ciudades',checklist:'checklist',reserva:'reservas',gasto:'gastos'};
+const UPD_LAB={lugar:'Lugar',actividad:'Actividad',dia:'Día',ciudad:'Ciudad',checklist:'Checklist',reserva:'Reserva',gasto:'Gasto'};
+function updPrompt(){
+  const T=S.meta;const o={viaje:{nombre:T.nombre,desde:T.desde,hasta:T.hasta},
+    ciudades:S.ciudades.map(c=>({id:c.id,nombre:c.nombre,desde:c.desde,hasta:c.hasta})),
+    dias:S.dias.map(d=>({fecha:d.fecha,ciudad:d.ciudad,titulo:d.titulo})),
+    lugares:S.lugares.map(p=>({id:p.id,ciudad:p.ciudad,nombre:p.nombre,prioridad:p.prioridad,...(p.descartado?{descartado:true}:{}),...(p.visitado?{visitado:true}:{})})),
+    actividades:S.actividades.map(a=>({id:a.id,fecha:a.fecha,franja:a.franja,nombre:a.nombre,lugarId:a.lugarId||null,...(a.horario?{horario:a.horario}:{}),...(actProtected(a)?{bloqueada:true}:{})})),
+    reservas:S.reservas.map(b=>({id:b.id,tipo:b.tipo,fecha:b.fecha,...(b.tipo==='hotel'?{ciudad:b.ciudad,checkout:b.checkout}:{origen:b.origen,destino:b.destino}),estado:b.estado,...(bkProtected(b)?{bloqueada:true}:{})})),
+    checklist:S.checklist.map(c=>({id:c.id,texto:c.texto,hecho:!!c.hecho}))};
+  return `Este es el estado actual de mi viaje en mi app de viajes. Comparalo con lo que planificamos en esta conversación y devolveme SOLO los cambios necesarios para que la app quede igual a lo planificado.
+
+Reglas:
+- No modifiques ni quites nada marcado "bloqueada": son reservas ya hechas y sus actividades.
+- No cambies las fechas de las ciudades (eso lo hago yo en la app).
+- No inventes horarios ni precios: poné un horario solo si lo acordamos en la conversación.
+- Usá los ids que figuran abajo. Para algo nuevo inventá un id corto que empiece con "n-" y usalo en las referencias (por ejemplo, una actividad nueva en un lugar nuevo).
+- Las fechas tienen que ser días del viaje (YYYY-MM-DD). Franjas: manana, tarde, noche o traslado.
+- Textos en español.
+
+Respondé solo con un JSON con esta forma:
+{"cambios":[
+ {"accion":"agregar","tipo":"lugar|actividad|checklist|reserva|gasto","datos":{...}},
+ {"accion":"modificar","tipo":"lugar|actividad|dia|ciudad|checklist|reserva","id":"...","datos":{solo los campos que cambian}},
+ {"accion":"quitar","tipo":"lugar|actividad|checklist|reserva","id":"..."}
+],"resumen":"una o dos oraciones con lo que cambia"}
+
+Campos posibles:
+- lugar: ${UPD_FIELDS.lugar.join(', ')} (que_ver es una lista de 3 cosas para ver; prioridad: imprescindible, recomendado u opcional; categoria: ${Object.keys(CATS).join(', ')})
+- actividad: ${UPD_FIELDS.actividad.join(', ')} (estado: propuesto, pendiente, confirmado, realizado o cancelado)
+- dia: ${UPD_FIELDS.dia.join(', ')}
+- ciudad: ${UPD_FIELDS.ciudad.join(', ')}
+- checklist: ${UPD_FIELDS.checklist.join(', ')} (cat: documentos, transporte, alojamiento, entradas, conectividad, clima, equipaje u otros)
+- reserva: ${UPD_FIELDS.reserva.join(', ')} (tipo: ${Object.keys(TIPOS).join(', ')})
+- gasto: ${UPD_FIELDS.gasto.join(', ')} (tipo: previsto o real)
+
+Estado actual:
+${JSON.stringify(o)}`;}
+function updParse(txt){const g=parseGen(txt);const list=Array.isArray(g)?g:g.cambios;if(!Array.isArray(list))throw {code:'json'};return {list,resumen:String(g.resumen||'')};}
+function updPlan(list){
+  const days=new Set(S.dias.map(d=>d.fecha)),cities=new Set(S.ciudades.map(c=>c.id));const newIds={};const out=[];
+  const pick=(tipo,d)=>{const o={};(UPD_FIELDS[tipo]||[]).forEach(k=>{if(d&&d[k]!==undefined)o[k]=d[k];});
+    if('que_ver' in o)o.que_ver=Array.isArray(o.que_ver)?o.que_ver.map(String).filter(Boolean).slice(0,6):[];
+    ['lat','lng','importe','orden','noches'].forEach(k=>{if(k in o)o[k]=o[k]===null||o[k]===''?null:isFinite(o[k])?+o[k]:undefined;if(o[k]===undefined)delete o[k];});
+    ['nombre','texto','concepto','titulo','notas','descripcion','horario'].forEach(k=>{if(k in o&&o[k]!=null)o[k]=String(o[k]);});return o;};
+  const find=(tipo,id)=>tipo==='dia'?S.dias.find(d=>d.fecha===id):(S[UPD_COL[tipo]]||[]).find(x=>x.id===id);
+  list.forEach((c,i)=>{const acc=({agregar:'agregar',add:'agregar',modificar:'modificar',cambiar:'modificar',quitar:'quitar',eliminar:'quitar',borrar:'quitar'})[String(c.accion||c.op||'').toLowerCase()];
+    const tipo=String(c.tipo||'').toLowerCase();const r={i,acc,tipo,id:c.id||null,datos:pick(tipo,c.datos||{}),ok:true,why:''};out.push(r);
+    const no=w=>{r.ok=false;r.why=w;};
+    if(!acc||!UPD_COL[tipo])return no('No se entiende este cambio');
+    const it=r.id!=null?find(tipo,r.id):null;r.it=it;
+    if(acc==='agregar'){if(!['lugar','actividad','checklist','reserva','gasto'].includes(tipo))return no('No se puede agregar');
+      const nid=uid(({lugar:'l',actividad:'a',checklist:'c',reserva:'b',gasto:'g'})[tipo]);if(c.datos&&c.datos.id)newIds[c.datos.id]=nid;if(r.id)newIds[r.id]=nid;r.nid=nid;}
+    else{if(!it)return no('No está en la app');
+      if(tipo==='reserva'&&bkProtected(it))return no('Reserva ya hecha: no se toca');
+      if(tipo==='actividad'&&actProtected(it))return no('Ligada a una reserva ya hecha: no se toca');
+      if(acc==='quitar'&&!['lugar','actividad','checklist','reserva'].includes(tipo))return no('No se puede quitar');
+      if(acc==='modificar'&&!Object.keys(r.datos).length)return no('Sin campos para cambiar');}});
+  out.forEach(r=>{if(!r.ok)return;const d=r.datos;
+    if('lugarId' in d&&d.lugarId){d.lugarId=newIds[d.lugarId]||d.lugarId;if(!placeById(d.lugarId)&&!Object.values(newIds).includes(d.lugarId))d.lugarId=null;}
+    if('ciudad' in d&&!cities.has(d.ciudad)&&r.tipo!=='gasto'){if(r.acc==='agregar'&&r.tipo==='lugar'){r.ok=false;r.why='Ciudad que no está en el viaje';}else delete d.ciudad;}
+    if('fecha' in d&&r.tipo!=='gasto'&&r.tipo!=='reserva'&&!days.has(d.fecha)){r.ok=false;r.why='Fecha fuera del viaje';}
+    if(r.acc==='agregar'&&r.tipo==='actividad'&&!d.fecha){r.ok=false;r.why='Falta la fecha';}
+    if(r.acc==='agregar'&&r.tipo==='lugar'&&!d.nombre){r.ok=false;r.why='Falta el nombre';}});
+  return out;}
+function updLabel(r){const d=r.datos,it=r.it||{};const name=d.nombre||d.texto||d.concepto||it.nombre||it.texto||it.titulo||it.hotel||(it.origen?it.origen+' → '+it.destino:'')||(r.tipo==='dia'?fd(r.id):'')||r.id||'';
+  const what=r.acc==='agregar'?'Agregar':r.acc==='quitar'?(r.tipo==='lugar'?'Descartar':'Quitar'):'Cambiar';
+  const det=r.acc==='modificar'?Object.entries(d).map(([k,v])=>`${k}: ${Array.isArray(v)?v.join(' · '):v}`).join(' | '):r.acc==='agregar'&&r.tipo==='actividad'?`${fd(d.fecha)} · ${d.franja||''}`:'';
+  return {what,name,det};}
+function updApply(plan){const touched=new Set();let n=0;const nid=r=>r.nid;
+  plan.filter(r=>r.ok&&r.on).forEach(r=>{const col=UPD_COL[r.tipo];const d=r.datos;touched.add(col);n++;
+    if(r.acc==='agregar'){
+      if(r.tipo==='lugar'){const c=CITY[d.ciudad];S.lugares.push({id:nid(r),ciudad:d.ciudad||S.ciudades[0].id,nombre:'',nombre_local:'',descripcion:'',tiempo:'',prioridad:'recomendado',categoria:'otro',lat:c?c.lat:null,lng:c?c.lng:null,visitado:false,horario:'',entradas:'',notas:'',adjuntos:[],...d});}
+      else if(r.tipo==='actividad'){S.actividades.push({id:nid(r),fecha:d.fecha,franja:'tarde',orden:99,nombre:'',lugarId:null,horario:null,requiere_reserva:false,estado:'propuesto',notas:'',...d});touched.add('dias');}
+      else if(r.tipo==='checklist')S.checklist.push({id:nid(r),texto:'',detalle:'',cat:'otros',critico:false,hecho:false,...d});
+      else if(r.tipo==='reserva')S.reservas.push({id:nid(r),tipo:'excursion',estado:'pendiente',fecha:S.dias[0].fecha,origen:'',destino:'',hora_salida:'',hora_llegada:'',numero:'',compania:'',asientos:'',pasajeros:'',localizador:'',precio:null,moneda:S.meta.moneda||'EUR',notas:'',adjuntos:[],duracion:'',...d});
+      else if(r.tipo==='gasto')S.gastos.push({id:nid(r),fecha:S.dias[0].fecha,ciudad:'',categoria:'otros',concepto:'',importe:null,moneda:S.meta.moneda||'EUR',persona:'Compartido',tipo:'previsto',...d});}
+    else if(r.acc==='modificar'){if(r.tipo==='lugar'&&'que_ver' in d)d.que_ver_propio=!d.que_ver.length;Object.assign(r.it,d);}
+    else if(r.acc==='quitar'){
+      if(r.tipo==='lugar')r.it.descartado=true;
+      else if(r.tipo==='actividad')S.actividades=S.actividades.filter(a=>a!==r.it);
+      else if(r.tipo==='checklist')S.checklist=S.checklist.filter(c=>c!==r.it);
+      else if(r.tipo==='reserva'){S.reservas=S.reservas.filter(b=>b!==r.it);S.actividades.forEach(a=>{if(a.reservaId===r.it.id){a.reservaId=null;touched.add('actividades');}});}}});
+  if(touched.size)commit(...touched);return n;}
+function chatUpdSheet(){
+  $('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Actualizar desde ChatGPT</h3>
+   <p class="small muted">Planificá en tu chat (ChatGPT, Claude u otro) y traé solo los cambios. Antes de aplicar ves la lista y elegís cuáles van. Las reservas ya hechas, sus actividades, tus fotos y adjuntos no se tocan.</p>
+   <div id="cuin" style="display:flex;flex-direction:column;gap:8px">
+     <button class="btn" id="cucopy">1. Copiar pedido con el estado del viaje</button>
+     <span class="small muted">2. Pegalo en la conversación donde planificás el viaje y copiá la respuesta completa. El pedido no incluye localizadores, precios ni datos de pasajeros.</span>
+     <div class="form" style="grid-template-columns:1fr"><div class="f"><label for="cu_r">3. Pegá acá la respuesta</label><textarea id="cu_r" style="min-height:110px"></textarea></div></div>
+     <button class="btn seal" id="curead">4. Ver los cambios</button></div>
+   <div id="culist" hidden></div>
+   <span class="small" id="cumsg"></span>
+   <div class="acts"><button class="btn" data-closelayer>Cancelar</button><button class="btn primary" id="cuok" hidden>Aplicar cambios</button></div></div></div>`;
+  $('.scrim').addEventListener('click',e=>{if(e.target.classList.contains('scrim'))closeLayer();});
+  $('#cucopy').onclick=()=>copy(updPrompt(),'Pedido copiado. Pegalo en tu chat.');
+  let plan=null;
+  $('#curead').onclick=()=>{let u;try{u=updParse($('#cu_r').value);}catch(e){$('#cumsg').textContent='No encontré la lista de cambios en lo que pegaste. Copiá la respuesta completa.';return;}
+    plan=updPlan(u.list);plan.forEach(r=>r.on=r.ok);const okN=plan.filter(r=>r.ok).length;
+    if(!plan.length){$('#cumsg').textContent='La respuesta no trae cambios.';return;}
+    $('#cuin').hidden=true;const L=$('#culist');L.hidden=false;
+    L.innerHTML=`${u.resumen?`<p class="small">${h(u.resumen)}</p>`:''}<div class="small muted">${okN} de ${plan.length} cambios se pueden aplicar. Destildá los que no quieras.</div>
+     <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">${plan.map((r,k)=>{const l=updLabel(r);return `<label class="card pad" style="display:flex;gap:10px;align-items:flex-start;padding:9px 11px;${r.ok?'':'opacity:.6'}"><input type="checkbox" data-cu="${k}" ${r.ok?'checked':'disabled'} style="margin-top:3px"><span><b>${h(l.what)} ${h((UPD_LAB[r.tipo]||r.tipo||'').toLowerCase())}:</b> ${h(l.name)}${l.det?`<br><span class="small muted">${h(l.det)}</span>`:''}${r.ok?'':`<br><span class="small" style="color:var(--amber)">🔒 ${h(r.why)}</span>`}</span></label>`;}).join('')}</div>`;
+    L.querySelectorAll('[data-cu]').forEach(x=>x.onchange=()=>{plan[+x.dataset.cu].on=x.checked;});
+    $('#cumsg').textContent='';$('#cuok').hidden=!okN;};
+  $('#cuok').onclick=()=>{const n=updApply(plan);closeLayer();render();toast(n?`${n} cambio${n>1?'s':''} aplicado${n>1?'s':''}`:'No se aplicó ningún cambio');};}
 function parseGen(txt){const a=txt.indexOf('{'),b=txt.lastIndexOf('}');if(a<0||b<a)throw {code:'json'};try{return JSON.parse(txt.slice(a,b+1));}catch(e){throw {code:'json'};}}
 function suggestSheet(){
   const chat=[];let sample=null;const m={nombre:S.meta.nombre,desde:S.meta.desde,hasta:S.meta.hasta,pais:S.meta.pais||''};
   const has=S.ciudades.length||S.actividades.length;
   $('#layer').innerHTML=`<div class="scrim"><div class="sheet"><h3>Sugerir recorrido</h3>
-   <p class="small muted">${h(m.nombre)}, del ${fd(m.desde)} al ${fd(m.hasta)}.${has?' <b>Reemplaza el recorrido, los lugares y las actividades que cargaste.</b> Las reservas confirmadas, gastos, fotos y documentos quedan.':''}</p>
+   <p class="small muted">${h(m.nombre)}, del ${fd(m.desde)} al ${fd(m.hasta)}.${has?' <b>Reemplaza el recorrido, los lugares y las actividades que cargaste.</b> Las reservas que ya completaste, gastos, fotos y documentos quedan. Para cambios puntuales usá “Actualizar desde ChatGPT”.':''}</p>
    <div id="sgchat" hidden style="display:flex;flex-direction:column;gap:8px"><span class="small muted">Contale a Claude adónde querés ir, con quién, qué te gusta y el ritmo. Te propone un recorrido y lo ajustan juntos.</span>
      <div class="chat" id="sgmsgs"></div>
      <div class="form" style="grid-template-columns:1fr auto;align-items:end"><div class="f"><label for="sg_m" class="small">Tu mensaje</label><textarea id="sg_m" style="min-height:60px" placeholder="Ej.: Tokio, Kioto y Osaka; nos gustan los templos, la comida y caminar"></textarea></div><button class="btn" id="sgsend">Enviar</button></div></div>
@@ -1164,7 +1282,7 @@ function vPend(v){
    <div class="small muted">${db?'Los cambios se guardan en tu cuenta de Claude y también en este equipo, así la app sigue mostrando lo último aunque no haya conexión.':'Los cambios se guardan en este equipo y funcionan sin conexión.'} Para pasar los datos entre la versión de Claude y la instalada en el teléfono, usá “Copiar respaldo” en una y “Restaurar respaldo” en la otra. Las fotos propias se guardan en cada equipo y no viajan en el respaldo: conservá siempre los originales en la app Fotos.</div>
    <div class="small muted">Para cargar reservas, clima o novedades de los lugares sin tipear, pedíselo a Claude en el proyecto: puede actualizar estos mismos datos y la app los muestra al abrirla.</div>
    <div class="row"><button class="btn sm" data-trips>Mis viajes</button><button class="btn sm" data-newtrip>+ Nuevo viaje</button><button class="btn sm" data-backup>Copiar respaldo</button><button class="btn sm" data-restore>Restaurar respaldo</button></div>
-   <div class="small muted">Versión de la app: 27 nov, 12:26 a. m.</div>
+   <div class="small muted">Versión de la app: 27 nov, 08:57 a. m.</div>
   </div>${syncCardHtml()}`;
   wireSyncCard();
   $('#viajsave').onclick=()=>{S.meta.viajeros=$('#viaj').value.split(',').map(s=>s.trim()).filter(Boolean);if(!S.meta.viajeros.length)S.meta.viajeros=['Sergio'];commit('meta');toast('Viajeros guardados');};
@@ -1364,7 +1482,7 @@ function restore(){$('#layer').innerHTML=`<div class="scrim"><div class="sheet">
 
 // ---------- eventos ----------
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-jump],[data-goday],[data-addact],[data-editact],[data-editday],[data-swapzjj],[data-mapcity],[data-mapcat],[data-mapall],[data-mz],[data-mylocation],[data-tilesdl],[data-pcity],[data-pfilt],[data-routeopen],[data-cup],[data-cdown],[data-editcity],[data-addcity],[data-tripdates],[data-applyroute],[data-addphotos],[data-photo],[data-openatt],[data-trips],[data-opentrip],[data-newtrip],[data-suggest],[data-importtrip],[data-closelayer],[data-visit],[data-discard],[data-nophoto],[data-editplace],[data-addplace],[data-taxi],[data-bkf],[data-addbk],[data-readbk],[data-editbk],[data-confirmbk],[data-adddoc],[data-editdoc],[data-addgasto],[data-editgasto],[data-addck],[data-editck],[data-copyck],[data-backup],[data-restore],#sync');
+  const t=e.target.closest('[data-jump],[data-goday],[data-addact],[data-editact],[data-editday],[data-swapzjj],[data-mapcity],[data-mapcat],[data-mapall],[data-mz],[data-mylocation],[data-tilesdl],[data-pcity],[data-pfilt],[data-routeopen],[data-cup],[data-cdown],[data-editcity],[data-addcity],[data-tripdates],[data-applyroute],[data-addphotos],[data-photo],[data-openatt],[data-trips],[data-opentrip],[data-newtrip],[data-suggest],[data-chatupd],[data-importtrip],[data-closelayer],[data-visit],[data-discard],[data-nophoto],[data-editplace],[data-addplace],[data-taxi],[data-bkf],[data-addbk],[data-readbk],[data-editbk],[data-confirmbk],[data-adddoc],[data-editdoc],[data-addgasto],[data-editgasto],[data-addck],[data-editck],[data-copyck],[data-backup],[data-restore],#sync');
   if(!t)return; const ds=t.dataset;
   if(ds.jump)return jumpTo(ds.jump);
   if(ds.goday){e.preventDefault();return jumpTo(ds.goday);}
@@ -1390,6 +1508,7 @@ document.addEventListener('click',e=>{
   if('newtrip' in ds)return newTripSheet();
   if('nophoto' in ds)return noPhoto(ds.nophoto);
   if('suggest' in ds)return suggestSheet();
+  if('chatupd' in ds)return chatUpdSheet();
   if('importtrip' in ds)return importTrip();
   if('closelayer' in ds)return closeLayer();
   if(ds.photo)return viewPhoto(ds.photo);
