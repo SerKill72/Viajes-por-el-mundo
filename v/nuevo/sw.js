@@ -1,4 +1,4 @@
-const C='mv-nuevo-v1795741814199';
+const C='mv-nuevo-v1795741909644';
 const FOTOS=[];const FC='mv-nuevo-fotos',TC='mv-nuevo-tiles',P='mv-nuevo';
 const CORE=['./','index.html','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','leaflet/leaflet.css','leaflet/leaflet.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(CORE)).then(()=>caches.open(FC)).then(c=>Promise.all(FOTOS.map(u=>c.match(u).then(h=>h||c.add(u).catch(()=>{}))))).then(()=>self.skipWaiting()));});
@@ -10,6 +10,6 @@ self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;
  if(P==='china2027'&&u.pathname.startsWith(new URL('v/',self.registration.scope).pathname))return;
  if(u.pathname.includes('/fotos/')){e.respondWith(caches.open(FC).then(c=>c.match(r).then(hit=>hit||fetch(r).then(res=>{if(res.ok)c.put(r,res.clone());return res;}))));return;}
  // Red primero para la página (así toma las actualizaciones), caché si no hay conexión.
- if(r.mode==='navigate'){e.respondWith(fetch(r).then(res=>{const cp=res.clone();caches.open(C).then(c=>c.put('index.html',cp));return res;}).catch(()=>caches.match('index.html')));return;}
+ if(r.mode==='navigate'){e.respondWith(fetch(r).then(res=>{if(!res.ok)return caches.match('index.html').then(h=>h||res);const cp=res.clone();caches.open(C).then(c=>c.put('index.html',cp));return res;}).catch(()=>caches.match('index.html')));return;}
  e.respondWith(caches.match(r).then(hit=>hit||fetch(r).then(res=>{const cp=res.clone();caches.open(C).then(c=>c.put(r,cp));return res;})));
 });
